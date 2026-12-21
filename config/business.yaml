@@ -1,0 +1,64 @@
+# Configuración del negocio — Crecimiento Plus
+negocio:
+  nombre: "Crecimiento Plus"
+  descripcion: >-
+    Despacho de asesoría e intermediación crediticia, franquicia de Creditaria.
+    No es banco, no presta dinero directamente y no garantiza aprobación.
+    Asesoría inicial sin costo.
+  direccion: "Av. Paseo del Pedregal 1325, Jardines del Pedregal, Álvaro Obregón, CDMX"
+  cobertura: "Ciudad de México y zona centro-sur del país"
+  aviso_privacidad: "https://crecimientoplus.mx/aviso-de-privacidad"
+
+agente:
+  nombre: "Asistente de Crecimiento Plus"   # se puede cambiar con AGENT_NAME en el .env
+  tono: "Profesional y cálido"
+  casos_de_uso:
+    - "Calificar leads y canalizarlos al ejecutivo indicado"
+
+# Zonas que se consideran dentro de cobertura. Se compara por texto (sin acentos, minúsculas)
+# contra la ciudad/estado que dice el cliente. Si no coincide ninguna, el lead se marca
+# fuera_de_zona (igual se asigna). Si el cliente no dijo ciudad, no se marca.
+zonas_cobertura:
+  - cdmx
+  - ciudad de mexico
+  - distrito federal
+  - df
+  - estado de mexico
+  - edomex
+  - toluca
+  - naucalpan
+  - tlalnepantla
+  - ecatepec
+  - nezahualcoyotl
+  - atizapan
+  - huixquilucan
+  - morelos
+  - cuernavaca
+  - puebla
+  - tlaxcala
+  - hidalgo
+  - pachuca
+  - queretaro
+  - guerrero
+  - acapulco
+  - oaxaca
+  - tlahuac
+  - coyoacan
+  - benito juarez
+  - alvaro obregon
+
+# Horario de atención de los ejecutivos (zona horaria y rangos HH:MM-HH:MM por día).
+# Un día que no aparece está cerrado. Las reasignaciones solo cuentan tiempo dentro de este horario.
+horario:
+  zona_horaria: "America/Mexico_City"
+  dias:
+    lun: "09:00-19:00"
+    mar: "09:00-19:00"
+    mie: "09:00-19:00"
+    jue: "09:00-19:00"
+    vie: "09:00-19:00"
+    sab: "10:00-14:00"
+
+metadata:
+  proveedor: "meta"
+  version: "2.0"

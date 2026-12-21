@@ -409,3 +409,134 @@ MIT — Usa este proyecto como quieras, para lo que quieras.
 
 <sub>Hecho por **Enrique Rocha (@soyenriquerocha)** · [tododeia.com](https://www.tododeia.com)⁠​‌‌​​‌​‌​‌‌‌​​‌​​​‌​‌‌​‌​​‌‌​​‌​​​‌‌​​‌​​​‌‌​‌‌​​​‌‌​​‌‌​​‌‌​‌​​​‌‌​​​‌‌​​‌‌​​‌‌​‌‌​​‌​​⁠</sub>
 <!-- marca-agua:fin -->
+
+---
+
+## Crecimiento Plus — cómo funciona
+
+Esta rama convierte AgentKit en un **agente de calificación y reparto de leads** para Crecimiento Plus
+(asesoría e intermediación crediticia, franquicia de Creditaria). El agente conversa por WhatsApp,
+reúne los datos básicos del caso y pasa el lead al ejecutivo indicado. No es un menú de botones:
+usa Claude con una herramienta (`registrar_lead`), pero **las decisiones de reparto las toma el código**.
+
+### Flujo
+
+```
+Cliente escribe por WhatsApp (Meta Cloud API)
+   -> webhook /webhook (firma verificada, responde 200 primero, deduplica eventos)
+   -> ¿el telefono es de un ejecutivo?  si: comandos (ok / leads), NO pasa por Claude
+   -> Claude conversa y califica (producto, nombre, ciudad, datos del caso)
+   -> Claude llama a registrar_lead
+        agent/routing.py decide: temperatura (reglas), fuera_de_zona, ejecutivo (round-robin)
+        agent/leads.py guarda el lead en la tabla `leads`
+        agent/notify.py avisa al ejecutivo por WhatsApp (plantilla de Meta)
+   -> Claude le dice al cliente: "Te contactará <nombre del ejecutivo>"
+   -> Tarea de fondo (cada minuto): si nadie marca "ok <id>" a tiempo, reasigna al siguiente ejecutivo
+```
+
+Reglas importantes:
+
+- **Handoff**: si el cliente ya tiene un lead asignado, el agente no recalifica; responde dudas generales
+  y le recuerda que su ejecutivo lo contactará. No se crea otro lead del mismo producto en 30 días
+  (un producto distinto sí crea uno nuevo).
+- **Temperatura** (`caliente` / `tibio` / `frio`): Claude sugiere, el código solo puede **bajarla**: faltan
+  datos clave del producto, fuera de zona, no comprueba ingresos, no va al corriente o el inmueble no es suyo.
+- **Fuera de zona**: se marca `fuera_de_zona` (lista `zonas_cobertura` en `config/business.yaml`) pero el lead se asigna igual.
+- **Privacidad y límites**: el agente nunca pide CURP, RFC, estados de cuenta, documentos ni contraseñas, no promete
+  aprobación, tasas ni ahorros, y no menciona bancos específicos. Menciona una vez el aviso de privacidad
+  (https://crecimientoplus.mx/aviso-de-privacidad) antes de pedir datos.
+- El conocimiento del negocio (productos, requisitos, advertencias) está en `config/prompts.yaml`.
+
+### Configurar ejecutivos
+
+Edita `config/ejecutivos.yaml` (se relee en cada uso, no hace falta reiniciar):
+
+```yaml
+ejecutivos:
+  - id: ejecutivo1
+    nombre: "Ejecutivo 1"
+    telefono: "5215512345678"   # E.164 sin "+"
+    activo: true                # false = fuera del reparto
+    productos: [hipotecario, sustitucion]   # opcional: solo recibe estos productos
+```
+
+- El reparto es **round-robin** entre los activos (si hay `productos`, se filtra primero por producto; si ningún
+  activo atiende ese producto, se reparte entre todos). El turno se guarda en la base de datos.
+- Productos: `hipotecario`, `sustitucion`, `pyme`, `liquidez`, `portafolio360`.
+- Los teléfonos se comparan por sus últimos 10 dígitos, así que `52...` y `521...` se reconocen igual.
+
+**Comandos del ejecutivo** (los escribe por WhatsApp al número del agente; no distinguen mayúsculas):
+
+| Mensaje | Efecto |
+|---|---|
+| `ok 12` / `atendido 12` | Marca el lead 12 como atendido (solo si es suyo) |
+| `leads` | Lista sus leads abiertos |
+| cualquier otra cosa | Ayuda corta |
+
+Escribir al número también abre la ventana de 24 horas para los avisos en texto libre.
+
+**Reasignación**: si un lead no se marca atendido en `REASIGNAR_MINUTOS` (default 30) pasa al siguiente ejecutivo
+(máximo 2 reasignaciones; después solo se registra en el log). Horario en `config/business.yaml`
+(default lun-vie 9:00-19:00, sáb 10:00-14:00, `America/Mexico_City`). Aproximación: solo se cuentan los minutos
+**dentro del horario** y solo se reasigna con el horario abierto; no hay calendario de días festivos.
+Fuera de horario el agente igual califica y avisa al cliente que lo contactarán en el siguiente horario hábil.
+
+### Configurar Meta Cloud API (directo)
+
+1. Entra a [developers.facebook.com](https://developers.facebook.com) y crea una app tipo **Business**.
+2. Agrega el producto **WhatsApp** a la app y asocia (o crea) la cuenta de WhatsApp Business con el número del agente.
+3. En Business Settings -> **Usuarios del sistema**, crea un usuario del sistema, asígnale la app y la cuenta de
+   WhatsApp con permisos `whatsapp_business_messaging` y `whatsapp_business_management`, y genera un **token permanente**
+   -> `META_ACCESS_TOKEN`.
+4. En WhatsApp -> API Setup copia el **Phone Number ID** -> `META_PHONE_NUMBER_ID`.
+5. Inventa un **Verify Token** -> `META_VERIFY_TOKEN`.
+6. Con el servicio desplegado, en WhatsApp -> Configuration: **Callback URL** `https://TU-DOMINIO/webhook` y el
+   mismo Verify Token; luego **suscribe el campo `messages`**.
+7. En Settings -> Basic copia el **App Secret** -> `META_APP_SECRET` (firma de los webhooks).
+8. Comprueba `GET https://TU-DOMINIO/` : debe decir `"status":"ok"` y el número conectado.
+
+> **Antes de salir a producción**: si el número de WhatsApp tiene a **ManyChat** (u otra herramienta) como partner
+> con control total de la cuenta, **quítalo** (Business Settings -> Cuentas de WhatsApp -> Socios) para que solo
+> responda este agente. Si no, ambos recibirán y contestarán los mensajes.
+
+### Plantilla para avisar a los ejecutivos
+
+WhatsApp solo permite texto libre dentro de las 24 h posteriores al último mensaje de esa persona. Para que el aviso
+de un lead nuevo siempre llegue, envía esta plantilla a aprobación en WhatsApp Manager -> Plantillas de mensajes:
+
+- **Categoría**: Utilidad (Utility)
+- **Nombre**: `nuevo_lead` (el que pongas va en `META_TEMPLATE_NUEVO_LEAD`)
+- **Idioma**: Español (México) -> `es_MX` (`META_TEMPLATE_LANG`)
+- **Cuerpo**:
+
+```
+Nuevo lead #{{6}} de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperatura: {{3}}. Detalle: {{4}}. Contacto: {{5}}. Cuando lo atiendas responde: ok {{6}}
+```
+
+- **Ejemplos para el formulario**: {{1}} María Pérez, {{2}} Crédito Hipotecario, {{3}} caliente,
+  {{4}} Busca departamento de 2.5 millones con enganche de 500 mil, {{5}} https://wa.me/5215512345678, {{6}} 12
+
+El orden de los parámetros lo fija `agent/notify.py` (`parametros_plantilla`). Si no configuras
+`META_TEMPLATE_NUEVO_LEAD`, se intenta texto libre y se registra una advertencia en el log.
+
+### Pruebas
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest            # sin red: Anthropic y WhatsApp están simulados
+
+python tests/test_local.py  # chat en terminal con Claude real (necesita ANTHROPIC_API_KEY);
+                            # imprime cuando se registra un lead; los avisos a ejecutivos solo se imprimen
+```
+
+### Deploy en Railway con Postgres
+
+1. Sube el repo a GitHub (`.env` nunca se sube) y en Railway: New Project -> Deploy from GitHub repo.
+2. Agrega la base: New -> Database -> **Add PostgreSQL**.
+3. En las Variables de **tu servicio** pon `DATABASE_URL = ${{Postgres.DATABASE_URL}}` (sin esto el historial y los
+   leads viven en SQLite dentro del contenedor y se borran en cada redespliegue), además de `ANTHROPIC_API_KEY`,
+   `ANTHROPIC_MODEL`, `WHATSAPP_PROVIDER=meta`, `META_*`, `META_TEMPLATE_NUEVO_LEAD`, `REASIGNAR_MINUTOS`,
+   `ENVIRONMENT=production`. No agregues `PORT`.
+4. Settings -> Networking -> **Generate Domain** y úsalo como Callback URL del webhook.
+5. Usa **una sola instancia** del servicio: el candado del reparto y la tarea de reasignación viven en el proceso.
+6. `config/ejecutivos.yaml` va en el repo: cambiar ejecutivos = commit + redeploy.

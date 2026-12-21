@@ -1,0 +1,22 @@
+# Ejecutivos que reciben los leads calificados por el agente.
+#
+# - id:        identificador corto y unico (sin espacios). Es el que se usa en los comandos.
+# - nombre:    nombre completo; el agente le dice al cliente solo el primer nombre.
+# - telefono:  WhatsApp del ejecutivo en formato E.164 SIN el "+" (ej. 5215512345678 o 525512345678).
+# - activo:    false para sacarlo del reparto (vacaciones, etc.) sin borrarlo.
+# - productos: OPCIONAL. Si se pone, solo recibe leads de esos productos. Valores:
+#              hipotecario, sustitucion, pyme, liquidez, portafolio360.
+#              Si ningun ejecutivo activo atiende el producto, se reparte entre todos los activos.
+#
+# El reparto es round-robin entre los ejecutivos activos (el turno se guarda en la base de datos).
+ejecutivos:
+  - id: ejecutivo1
+    nombre: "Ejecutivo 1"
+    telefono: "52XXXXXXXXXX"
+    activo: true
+    # productos: [hipotecario, sustitucion]
+  - id: ejecutivo2
+    nombre: "Ejecutivo 2"
+    telefono: "52XXXXXXXXXX"
+    activo: true
+    # productos: [pyme, liquidez, portafolio360]
