@@ -510,7 +510,7 @@ de un lead nuevo siempre llegue, envía esta plantilla a aprobación en WhatsApp
 - **Cuerpo**:
 
 ```
-Nuevo lead #{{6}} de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperatura: {{3}}. Detalle: {{4}}. Contacto: {{5}}. Cuando lo atiendas responde: ok {{6}}
+Nuevo lead de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperatura: {{3}}. Detalle: {{4}}. Contacto: {{5}}. Folio: {{6}}. Cuando lo atiendas, responde a este mensaje con la palabra ok seguida del folio.
 ```
 
 - **Ejemplos para el formulario**: {{1}} María Pérez, {{2}} Crédito Hipotecario, {{3}} caliente,
