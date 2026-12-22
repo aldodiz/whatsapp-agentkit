@@ -4,6 +4,7 @@ Nunca imprime tokens ni secretos. Se corre dentro del contenedor.
 """
 import json
 import os
+import sys
 
 import httpx
 
@@ -52,6 +53,8 @@ info = get("debug_token", input_token=TOKEN).get("data", {})
 print("token valido:", info.get("is_valid"), "| expira:", info.get("expires_at"), "| app:", info.get("application"))
 print("permisos:", info.get("scopes"))
 wabas = {i for s in info.get("granular_scopes", []) if s.get("scope", "").startswith("whatsapp_business") for i in s.get("target_ids", [])}
+# Opcional: el identificador de la WABA (no es secreto) como argumento
+wabas |= set(sys.argv[1:])
 if not wabas:
     # El token de usuario del sistema no lista la WABA en debug_token: se busca por otras vias
     wabas |= {x["id"] for x in get("me/assigned_whatsapp_business_accounts").get("data", [])}
