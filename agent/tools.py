@@ -51,14 +51,15 @@ HERRAMIENTAS = [
                         "Datos del caso con las claves indicadas en el prompt para ese producto "
                         "(uso, valor_inmueble, enganche, tipo_ingreso, comprueba_ingresos, banco_actual, saldo, "
                         "mensualidad, anos_restantes, al_corriente, giro, antiguedad, destino, monto, "
-                        "inmueble_a_su_nombre, libre_de_gravamen, solucion, detalle)."
+                        "inmueble_a_su_nombre, libre_de_gravamen, solucion, detalle). Nunca datos de salud ni otros sensibles: "
+                        "si el destino es un gasto medico, escribe 'gasto personal urgente'."
                     ),
                     "additionalProperties": True,
                 },
                 "urgencia": {"type": "string", "description": "Que tan pronto lo necesita."},
                 "resumen": {
                     "type": "string",
-                    "description": "Resumen de 2 a 4 frases para el ejecutivo.",
+                    "description": "Resumen de 2 a 4 frases para el ejecutivo. Nunca datos de salud ni otros datos sensibles.",
                 },
                 "temperatura": {
                     "type": "string",

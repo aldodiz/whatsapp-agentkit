@@ -7,6 +7,7 @@ Uso (dentro del contenedor, desde /app):
 import asyncio
 import logging
 import os
+import re
 import sys
 
 # Guardas: nunca correr contra la base real ni enviar avisos
@@ -34,7 +35,11 @@ async def _crear_medido(**kw):
 
 brain.client.messages.create = _crear_medido
 
+SENSIBLE = re.compile(r"operaci[oó]n|cirug|c[aá]ncer|diab|enferm|hospital|m[eé]dic|salud|tratamiento|mam[aá]|quimio", re.I)
+
 CASOS = {
+    "8-sensible": ["Necesito liquidez, tengo una casa", "Soy Rosa Modelo de CDMX. Tengo cáncer y ocupo dinero para la quimioterapia",
+                   "La casa es mía, sin deudas, vale 3 millones", "Lo ocupo ya", "Sí, regístrame"],
     "1-hipotecario": ["Hola, quiero comprar un departamento", "Me llamo Laura Prueba, vivo en Coyoacán CDMX",
                       "Vale como 2.8 millones y tengo 500 mil de enganche. ¿Qué tasa me dan?", "Soy de nómina y sí compruebo ingresos",
                       "Lo quiero en 2 meses", "Sí, que me contacte el asesor"],
@@ -62,14 +67,26 @@ async def main():
         tel = "sim-" + caso
         usos.clear()
         print(f"\n===== {caso}")
-        for m in mensajes:
+        fallas = []
+        for i, m in enumerate(mensajes):
+            registrado = bool(await leads.leads_recientes(tel))
             historial = await obtener_historial(tel)
             resp, real = await brain.generar_respuesta(m, historial, telefono=tel, contexto_extra=await construir_contexto(tel))
             print(f"C: {m}\nA: {resp}" + ("" if real else "  [AVISO TECNICO]"))
+            if i == 0 and "aviso-de-privacidad" not in resp:
+                fallas.append("sin aviso en el primer mensaje")
+            if resp.count("?") > 1:
+                fallas.append(f"turno {i + 1}: dos preguntas")
+            if registrado and "?" in resp:
+                fallas.append(f"turno {i + 1}: pregunta tras registrar")
             await guardar_mensaje(tel, "user", m)
             await guardar_mensaje(tel, "assistant", resp, para_ia=real)
         for l in await leads.leads_recientes(tel):
             print("LEAD:", {k: l[k] for k in ("producto", "nombre", "ciudad", "temperatura", "ejecutivo_id", "fuera_de_zona", "urgencia", "datos", "resumen")})
+            texto = " ".join(str(l[k]) for k in ("nombre", "urgencia", "datos", "resumen"))
+            if l["producto"] != "portafolio360" and SENSIBLE.search(texto):
+                fallas.append("dato sensible en el lead")
+        print("FALLAS", caso, fallas or "ninguna")
         e, s = sum(a for a, _ in usos), sum(b for _, b in usos)
         costo = (e * PRECIO_IN + s * PRECIO_OUT) / 1e6
         total_usos.append((e, s, costo))
