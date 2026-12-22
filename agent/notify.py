@@ -17,6 +17,7 @@ import logging
 import os
 import re
 
+from agent import modo_prueba
 from agent.providers.base import ProveedorWhatsApp
 
 logger = logging.getLogger("agentkit")
@@ -31,6 +32,8 @@ NOMBRES_PRODUCTO = {
 
 
 def dry_run() -> bool:
+    if modo_prueba.activo():
+        return True  # en pruebas nunca se avisa de verdad a los ejecutivos
     return os.getenv("NOTIFY_DRY_RUN", "").strip().lower() in ("1", "true", "si", "yes")
 
 

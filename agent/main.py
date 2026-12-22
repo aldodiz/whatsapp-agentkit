@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from agent import adjuntos, routing, tools
+from agent import adjuntos, modo_prueba, routing, tools
 from agent.brain import generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.contexto import construir_contexto
@@ -90,6 +90,11 @@ async def lifespan(app: FastAPI):
     else:
         logger.error(f"Proveedor de WhatsApp NO configurado: {error_configuracion}")
 
+    if modo_prueba.activo():
+        logger.warning(
+            f"MODO DE PRUEBA activo: solo se atiende a {len(modo_prueba.numeros_permitidos())} numero(s)"
+        )
+
     tools.configurar_proveedor(proveedor)
     tarea_reasignacion = asyncio.create_task(bucle_reasignacion(proveedor))
 
@@ -114,12 +119,16 @@ async def health_check():
 
     # Se responde 200 aunque las credenciales esten mal, para que Railway no marque el
     # deploy como caido y puedas leer el diagnostico. El detalle esta en el cuerpo.
-    return {
+    estado = {
         "status": "ok" if estado_proveedor["ok"] else "degradado",
         "service": "agentkit",
         "proveedor": proveedor.__class__.__name__ if proveedor else None,
         "conexion": estado_proveedor,
     }
+    if modo_prueba.activo():
+        # Solo la cantidad: esta pagina es publica
+        estado["modo_prueba"] = {"numeros_permitidos": len(modo_prueba.numeros_permitidos())}
+    return estado
 
 
 @app.get("/webhook")
@@ -169,6 +178,9 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
     for msg in mensajes:
         if msg.es_propio or not msg.texto.strip():
             continue
+
+        if modo_prueba.debe_ignorar(msg.telefono):
+            continue  # no se guarda ni se registra nada de quien no esta en la prueba
 
         # La entrega es "al menos una vez": el mismo evento puede llegar dos veces
         evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
