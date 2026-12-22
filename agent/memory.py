@@ -13,7 +13,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
-from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, delete, select
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, delete, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -67,6 +67,51 @@ class Mensaje(Base):
     role: Mapped[str] = mapped_column(String(20))  # "user" o "assistant"
     content: Mapped[str] = mapped_column(Text)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    # Columnas del panel. Son nulas en filas guardadas antes de que existieran.
+    wamid: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    tipo: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    media_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    autor: Mapped[str | None] = mapped_column(String(200), nullable=True)  # correo, si contesto una persona
+    para_ia: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # False: avisos tecnicos
+
+
+class Conversacion(Base):
+    """Estado de cada chat: nombre, pausa de la IA y ventana de 24 horas."""
+
+    __tablename__ = "conversaciones"
+
+    telefono: Mapped[str] = mapped_column(String(50), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    ia_pausada: Mapped[bool] = mapped_column(Boolean, default=False)
+    pausada_por: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    ultimo_entrante_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora, index=True)
+
+
+class Usuario(Base):
+    """Persona autorizada a entrar al panel."""
+
+    __tablename__ = "panel_usuarios"
+
+    email: Mapped[str] = mapped_column(String(200), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    rol: Mapped[str] = mapped_column(String(20), default="ejecutivo")  # admin | ejecutivo
+    ejecutivo_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    clave_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    invitacion_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    invitacion_expira: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    llave_admin_usada: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class Sesion(Base):
+    """Sesion abierta del panel. Solo se guarda el hash del token."""
+
+    __tablename__ = "panel_sesiones"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(200), index=True)
+    expira: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class EventoProcesado(Base):
@@ -120,6 +165,16 @@ async def inicializar_db():
     """Crea las tablas si no existen."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_agregar_columnas_faltantes)
+
+
+def _agregar_columnas_faltantes(conexion):
+    """create_all no altera tablas existentes: aqui se agregan las columnas nuevas de `mensajes`."""
+    existentes = {c["name"] for c in inspect(conexion).get_columns("mensajes")}
+    for columna in Mensaje.__table__.columns:
+        if columna.name not in existentes:
+            tipo = columna.type.compile(conexion.dialect)
+            conexion.execute(text(f"ALTER TABLE mensajes ADD COLUMN {columna.name} {tipo}"))
 
 
 async def marcar_evento_procesado(evento_id: str) -> bool:
@@ -169,27 +224,75 @@ async def limpiar_eventos_viejos(dias: int = 7):
         logger.info(f"Se limpiaron {resultado.rowcount} eventos de mas de {dias} dias")
 
 
-async def guardar_mensaje(telefono: str, role: str, content: str):
-    """Guarda un mensaje en el historial de esa conversacion."""
+async def guardar_mensaje(
+    telefono: str, role: str, content: str, *, wamid: str | None = None, tipo: str = "text",
+    media_id: str | None = None, autor: str | None = None, para_ia: bool = True,
+):
+    """Guarda un mensaje. Un wamid ya guardado no se duplica (reintentos)."""
     async with async_session() as session:
-        session.add(Mensaje(telefono=telefono, role=role, content=content, timestamp=ahora()))
+        if wamid and await session.scalar(select(Mensaje.id).where(Mensaje.wamid == wamid).limit(1)):
+            return
+        session.add(Mensaje(
+            telefono=telefono, role=role, content=content, timestamp=ahora(), wamid=wamid,
+            tipo=tipo, media_id=media_id, autor=autor, para_ia=para_ia,
+        ))
+        conv = await session.get(Conversacion, telefono)
+        if conv is None:
+            conv = Conversacion(telefono=telefono)
+            session.add(conv)
+        conv.actualizado_en = ahora()
         await session.commit()
 
 
-async def obtener_historial(telefono: str, limite: int = 20) -> list[dict]:
+async def registrar_entrante(telefono: str, nombre: str = "", enviado_en: datetime | None = None):
+    """Actualiza el nombre del cliente y el inicio de la ventana de 24 horas."""
+    momento = min(enviado_en or ahora(), ahora())
+    async with async_session() as session:
+        conv = await session.get(Conversacion, telefono)
+        if conv is None:
+            conv = Conversacion(telefono=telefono)
+            session.add(conv)
+        if nombre:
+            conv.nombre = nombre[:200]
+        previo = conv.ultimo_entrante_en
+        if previo is not None and previo.tzinfo is None:
+            previo = previo.replace(tzinfo=timezone.utc)
+        if previo is None or momento > previo:
+            conv.ultimo_entrante_en = momento
+        await session.commit()
+
+
+async def ia_pausada(telefono: str) -> bool:
+    async with async_session() as session:
+        conv = await session.get(Conversacion, telefono)
+        return bool(conv and conv.ia_pausada)
+
+
+async def pausar_ia(telefono: str, pausada: bool, quien: str | None = None):
+    async with async_session() as session:
+        conv = await session.get(Conversacion, telefono)
+        if conv is None:
+            conv = Conversacion(telefono=telefono)
+            session.add(conv)
+        conv.ia_pausada = pausada
+        conv.pausada_por = quien if pausada else None
+        await session.commit()
+
+
+async def obtener_historial(telefono: str, limite: int = 20, excluir_wamid: str | None = None) -> list[dict]:
     """
     Devuelve los ultimos N mensajes de una conversacion, en orden cronologico.
 
     Se ordena por id y no por timestamp: dos mensajes guardados en el mismo instante
     tienen el mismo timestamp, y el orden entre ellos quedaria librado al azar.
     """
+    consulta = select(Mensaje).where(
+        Mensaje.telefono == telefono, or_(Mensaje.para_ia.is_(None), Mensaje.para_ia.is_(True))
+    )
+    if excluir_wamid:
+        consulta = consulta.where(or_(Mensaje.wamid.is_(None), Mensaje.wamid != excluir_wamid))
     async with async_session() as session:
-        resultado = await session.execute(
-            select(Mensaje)
-            .where(Mensaje.telefono == telefono)
-            .order_by(Mensaje.id.desc())
-            .limit(limite)
-        )
+        resultado = await session.execute(consulta.order_by(Mensaje.id.desc()).limit(limite))
         mensajes = list(resultado.scalars().all())
 
     mensajes.reverse()  # vienen del mas nuevo al mas viejo: los damos vuelta

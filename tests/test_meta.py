@@ -38,9 +38,9 @@ PAYLOAD = {
 }
 
 
-async def test_parsea_mensajes_de_texto_e_ignora_otros_tipos():
+async def test_parsea_texto_y_adjuntos():
     msgs = await ProveedorMeta().parsear_webhook(FakeRequest(PAYLOAD))
-    assert len(msgs) == 1
+    assert [(m.tipo, m.texto) for m in msgs] == [("text", "Hola"), ("image", "[Imagen]")]
     m = msgs[0]
     assert (m.telefono, m.texto, m.mensaje_id, m.es_propio) == ("5215512345678", "Hola", "wamid.A", False)
     assert m.contexto["evento_id"] == "wamid.A"

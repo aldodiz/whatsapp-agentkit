@@ -16,19 +16,23 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from agent import routing, tools
+from agent import adjuntos, routing, tools
 from agent.brain import generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.contexto import construir_contexto
 from agent.reasignacion import bucle_reasignacion
 from agent.memory import (
     guardar_mensaje,
+    ia_pausada,
     inicializar_db,
     liberar_evento,
     limpiar_eventos_viejos,
     marcar_evento_procesado,
     obtener_historial,
+    registrar_entrante,
 )
+from agent.panel import configurar_panel
+from agent.panel.auth import asegurar_admin
 from agent.providers import obtener_proveedor
 from agent.providers.base import MensajeEntrante
 
@@ -72,6 +76,7 @@ estado_proveedor: dict = {"ok": None, "detalle": "sin verificar"}
 async def lifespan(app: FastAPI):
     """Prepara la base de datos y chequea el proveedor al arrancar."""
     await inicializar_db()
+    await asegurar_admin()
     await limpiar_eventos_viejos()
     logger.info("Base de datos lista")
     logger.info(f"Servidor AgentKit escuchando en el puerto {PORT}")
@@ -98,6 +103,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AgentKit — WhatsApp AI Agent", version="2.0.0", lifespan=lifespan)
+configurar_panel(app, proveedor)
 
 
 @app.get("/")
@@ -188,44 +194,58 @@ async def procesar_mensaje(msg: MensajeEntrante):
 
     async with _candados[msg.telefono]:
         try:
-            # El historial se lee ANTES de guardar el mensaje actual: brain.py agrega
-            # el mensaje nuevo al final, y asi no queda duplicado.
             ejecutivo = routing.buscar_ejecutivo_por_telefono(msg.telefono)
             if ejecutivo is not None:
                 # Un ejecutivo escribiendo: se interpreta como comando, NO va a Claude.
                 respuesta = await manejar_mensaje_ejecutivo(ejecutivo, msg.texto)
-                es_respuesta_real = False
+                if not await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto):
+                    await liberar_evento(evento_id)
+                return
+
+            # Lo que escribe el cliente se guarda siempre: el panel debe mostrarlo
+            # aunque la IA este pausada o falle.
+            await registrar_entrante(msg.telefono, msg.nombre, msg.enviado_en)
+            await guardar_mensaje(
+                msg.telefono, "user", msg.texto, wamid=msg.mensaje_id or None,
+                tipo=msg.tipo, media_id=msg.media_id or None,
+            )
+            if await ia_pausada(msg.telefono):
+                return
+
+            respuesta_fija = adjuntos.respuesta_para(msg.tipo)
+            if respuesta_fija:
+                if await adjuntos.ya_avisado(msg.telefono, respuesta_fija):
+                    return  # varias fotos seguidas: un solo aviso
+                respuesta, es_respuesta_real = respuesta_fija, True
             else:
-                historial = await obtener_historial(msg.telefono)
+                # Se excluye el mensaje actual: brain.py lo agrega al final.
+                historial = await obtener_historial(msg.telefono, excluir_wamid=msg.mensaje_id)
                 contexto = await construir_contexto(msg.telefono)
                 respuesta, es_respuesta_real = await generar_respuesta(
                     msg.texto, historial, telefono=msg.telefono, contexto_extra=contexto
                 )
 
-            enviado = await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto)
+            # Un ejecutivo pudo tomar el chat mientras la IA redactaba
+            if await ia_pausada(msg.telefono):
+                logger.info(f"Chat {msg.telefono} tomado por una persona: se descarta la respuesta de la IA")
+                return
 
-            if not enviado:
-                # El evento se marco como procesado ANTES de llegar hasta aca, para que dos
-                # entregas simultaneas no se dupliquen. Si el envio fallo, hay que soltarlo:
-                # si no, el reintento del proveedor se descartaria por duplicado y el cliente
-                # se quedaria sin respuesta para siempre.
+            if not await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto):
+                # El evento se marco como procesado ANTES de llegar hasta aca. Si el envio
+                # fallo, hay que soltarlo para que un reintento no se descarte por duplicado.
                 logger.error(f"No se pudo enviar la respuesta a {msg.telefono}; se libera el evento")
                 await liberar_evento(evento_id)
                 return
 
-            # Solo se guarda en el historial lo que de verdad es conversacion. Los avisos
-            # tecnicos ("estoy teniendo problemas") no son un turno del agente: guardarlos
-            # los deja contaminando el contexto de todos los mensajes que vengan despues.
-            if es_respuesta_real:
-                await guardar_mensaje(msg.telefono, "user", msg.texto)
-                await guardar_mensaje(msg.telefono, "assistant", respuesta)
-
+            # Los avisos tecnicos se muestran en el panel pero no entran al contexto de la IA
+            await guardar_mensaje(msg.telefono, "assistant", respuesta, para_ia=es_respuesta_real)
             logger.info(f"Respuesta enviada a {msg.telefono}: {respuesta}")
 
         except Exception as e:  # noqa: BLE001
             logger.exception(f"Error procesando el mensaje de {msg.telefono}: {e}")
             await liberar_evento(evento_id)
             try:
-                await proveedor.enviar_mensaje(msg.telefono, obtener_mensaje_error(), msg.contexto)
+                if not await ia_pausada(msg.telefono):
+                    await proveedor.enviar_mensaje(msg.telefono, obtener_mensaje_error(), msg.contexto)
             except Exception:  # noqa: BLE001
                 logger.error("Tampoco se pudo avisarle al cliente del error")

@@ -519,6 +519,22 @@ Nuevo lead de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperatura: {{
 El orden de los parámetros lo fija `agent/notify.py` (`parametros_plantilla`). Si no configuras
 `META_TEMPLATE_NUEVO_LEAD`, se intenta texto libre y se registra una advertencia en el log.
 
+### Panel para ejecutivos
+
+En `https://TU-DOMINIO/panel`: chats, leads, pausar la IA y contestar desde el número del agente.
+
+1. En Railway define `PANEL_ADMIN_EMAIL` y `PANEL_ADMIN_KEY` (20+ caracteres aleatorios) y deja `ENVIRONMENT=production`.
+2. Entra a `/panel`, pulsa **Primer acceso del administrador**, pega la llave y crea tu contraseña.
+3. En **Accesos** da de alta cada correo, lígalo a su ejecutivo de `config/ejecutivos.yaml` y envíale el enlace
+   (un solo uso, 48 h). No se mandan correos automáticos ni se usa ningún servicio externo.
+
+- El administrador ve todo. Un ejecutivo ve los chats de sus leads y los chats que aún no tienen lead.
+- Contestar desde el panel pausa la IA en ese chat hasta que alguien pulse **Reactivar IA**.
+- WhatsApp solo permite texto libre 24 h después del último mensaje del cliente.
+- Audios, imágenes y documentos: el cliente recibe un aviso pidiéndole que escriba; el archivo se puede abrir
+  desde el panel mientras Meta lo conserve.
+- El panel se actualiza cada 5 segundos; no envía notificaciones.
+
 ### Pruebas
 
 ```bash

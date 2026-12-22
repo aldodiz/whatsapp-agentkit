@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import logging
 import os
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import Request
@@ -17,6 +18,36 @@ from fastapi import Request
 from agent.providers.base import MensajeEntrante, ProveedorWhatsApp
 
 logger = logging.getLogger("agentkit")
+
+
+ETIQUETAS = {
+    "audio": "[Nota de voz o audio]",
+    "image": "[Imagen]",
+    "video": "[Video]",
+    "document": "[Documento]",
+    "sticker": "[Sticker]",
+}
+
+
+def _contenido(msg: dict, tipo: str) -> tuple[str, str]:
+    """Texto legible y media_id de cualquier tipo de mensaje."""
+    cuerpo = msg.get(tipo) if isinstance(msg.get(tipo), dict) else {}
+    if tipo == "text":
+        return cuerpo.get("body", ""), ""
+    if tipo == "button":
+        return cuerpo.get("text", "") or "[Boton]", ""
+    if tipo == "interactive":
+        opcion = cuerpo.get("button_reply") or cuerpo.get("list_reply") or {}
+        return opcion.get("title", "") or "[Respuesta interactiva]", ""
+    if tipo == "location":
+        partes = [cuerpo.get("name"), cuerpo.get("address")]
+        detalle = ", ".join(p for p in partes if p) or f"{cuerpo.get('latitude')}, {cuerpo.get('longitude')}"
+        return f"[Ubicacion] {detalle}", ""
+    if tipo == "contacts":
+        return "[Contacto compartido]", ""
+    etiqueta = ETIQUETAS.get(tipo, "[Mensaje no compatible]")
+    pie = cuerpo.get("caption") or cuerpo.get("filename") or ""
+    return f"{etiqueta} {pie}".strip(), str(cuerpo.get("id") or "")
 
 
 class ProveedorMeta(ProveedorWhatsApp):
@@ -92,20 +123,56 @@ class ProveedorMeta(ProveedorWhatsApp):
         for entry in body.get("entry", []):
             for change in entry.get("changes", []):
                 value = change.get("value") or {}
+                nombres = {
+                    c.get("wa_id"): (c.get("profile") or {}).get("name", "")
+                    for c in value.get("contacts", [])
+                }
                 for msg in value.get("messages", []):
-                    if msg.get("type") != "text":
-                        continue  # por ahora solo texto
+                    tipo = msg.get("type", "")
+                    # Reacciones y avisos del sistema no son mensajes que haya que contestar
+                    if tipo in ("reaction", "system"):
+                        continue
+                    texto, media_id = _contenido(msg, tipo)
+                    try:
+                        enviado_en = datetime.fromtimestamp(int(msg["timestamp"]), timezone.utc)
+                    except (KeyError, ValueError, TypeError, OverflowError, OSError):
+                        enviado_en = None
                     mensajes.append(
                         MensajeEntrante(
                             telefono=msg.get("from", ""),
-                            texto=(msg.get("text") or {}).get("body", ""),
+                            texto=texto,
                             mensaje_id=msg.get("id", ""),
                             # Meta solo entrega mensajes entrantes por este canal
                             es_propio=False,
                             contexto={"evento_id": msg.get("id", "")},
+                            tipo=tipo,
+                            media_id=media_id,
+                            nombre=nombres.get(msg.get("from"), ""),
+                            enviado_en=enviado_en,
                         )
                     )
         return mensajes
+
+    async def descargar_media(self, media_id: str) -> tuple[bytes, str] | None:
+        """Baja un archivo que mando el cliente. Retorna (contenido, mime) o None."""
+        if not self.access_token or not media_id.isalnum():
+            return None
+        cabeceras = {"Authorization": f"Bearer {self.access_token}"}
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as cliente:
+                info = await cliente.get(
+                    f"https://graph.facebook.com/{self.api_version}/{media_id}", headers=cabeceras
+                )
+                if info.status_code != 200:
+                    return None
+                datos = info.json()
+                archivo = await cliente.get(datos["url"], headers=cabeceras)
+                if archivo.status_code != 200:
+                    return None
+                return archivo.content, datos.get("mime_type", "application/octet-stream")
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            logger.error(f"No se pudo descargar el archivo de Meta: {e}")
+            return None
 
     # ── Enviar ───────────────────────────────────────────────────────────
 

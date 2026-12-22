@@ -8,6 +8,7 @@ Gracias a esto, main.py no sabe ni le importa con cual estas conectado.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from fastapi import Request
 
@@ -21,6 +22,10 @@ class MensajeEntrante:
     mensaje_id: str          # Id del mensaje en la plataforma
     es_propio: bool          # True si lo mando el agente (se ignora)
     contexto: dict = field(default_factory=dict)
+    tipo: str = "text"       # text, audio, image, document, video, sticker, location...
+    media_id: str = ""       # id del archivo en Meta, si lo hay
+    nombre: str = ""         # nombre de perfil de WhatsApp
+    enviado_en: datetime | None = None
     # "contexto" lleva lo que cada proveedor necesita para poder responder:
     #   evento_id       -> id unico del evento, para no procesar dos veces lo mismo
     # (Meta no necesita mas contexto que el id del evento; otros proveedores podrian)
