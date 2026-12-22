@@ -17,11 +17,12 @@ asi que los avisos en texto libre le llegan.
 import re
 
 from agent import leads
-from agent.notify import NOMBRES_PRODUCTO
+from agent.notify import NOMBRES_PRODUCTO, enlace_panel
 
 AYUDA = (
     "Comandos disponibles:\n"
     "ok <id> - marca el lead como atendido (ej. ok 12)\n"
+    "Al cliente contestale solo desde el panel.\n"
     "leads - lista tus leads pendientes"
 )
 
@@ -58,7 +59,7 @@ async def manejar_mensaje_ejecutivo(ejecutivo: dict, texto: str) -> str:
             return "No tienes leads pendientes."
         lineas = [
             f"#{l['id']} {l['nombre'] or 'Sin nombre'} - {NOMBRES_PRODUCTO.get(l['producto'], l['producto'])} "
-            f"({l['temperatura']}) wa.me/{re.sub(r'[^0-9]', '', l['telefono_cliente'])}"
+            f"({l['temperatura']}) {enlace_panel(l['telefono_cliente'])}"
             for l in abiertos
         ]
         return "Leads pendientes:\n" + "\n".join(lineas) + "\nResponde 'ok <id>' al atenderlos."

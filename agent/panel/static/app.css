@@ -31,6 +31,7 @@ nav button.activo { background:#ffffff26; }
 .fila { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .etiqueta { font-size:12px; border-radius:99px; padding:2px 8px; background:var(--gris); }
 .etiqueta.pausa { background:#fff4d6; }
+.etiqueta.urgente { background:#fde0de; color:#8c1d18; }
 .vacio { color:#667080; padding:24px; }
 .volver { display:none; }
 @media (max-width:700px) {

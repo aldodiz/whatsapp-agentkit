@@ -43,7 +43,7 @@ async def test_leads_lista_abiertos():
     assert "No tienes" in await comandos.manejar_mensaje_ejecutivo(ana, "leads")
     lid = await _lead_para_ana()
     out = await comandos.manejar_mensaje_ejecutivo(ana, "leads")
-    assert f"#{lid}" in out and "Luis" in out and "wa.me/5215599990000" in out
+    assert f"#{lid}" in out and "Luis" in out and "wa.me" not in out
     await leads.marcar_atendido(lid)
     assert "No tienes" in await comandos.manejar_mensaje_ejecutivo(ana, "leads")
 

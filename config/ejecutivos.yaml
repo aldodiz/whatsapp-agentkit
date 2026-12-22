@@ -9,14 +9,14 @@
 #              Si ningun ejecutivo activo atiende el producto, se reparte entre todos los activos.
 #
 # El reparto es round-robin entre los ejecutivos activos (el turno se guarda en la base de datos).
+# El telefono (solo para recibir avisos) NO se escribe aqui: el repositorio es publico.
+# Va en la variable de entorno EJECUTIVO_<ID>_TELEFONO, ej. EJECUTIVO_JUDITH_TELEFONO.
 ejecutivos:
-  - id: ejecutivo1
-    nombre: "Ejecutivo 1"
-    telefono: "52XXXXXXXXXX"
+  - id: judith
+    nombre: "Judith"
+    telefono: ""
     activo: true
-    # productos: [hipotecario, sustitucion]
-  - id: ejecutivo2
-    nombre: "Ejecutivo 2"
-    telefono: "52XXXXXXXXXX"
+  - id: eduardo
+    nombre: "Eduardo"
+    telefono: ""
     activo: true
-    # productos: [pyme, liquidez, portafolio360]

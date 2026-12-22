@@ -262,6 +262,13 @@ async def registrar_entrante(telefono: str, nombre: str = "", enviado_en: dateti
         await session.commit()
 
 
+async def hubo_persona(telefono: str) -> bool:
+    async with async_session() as session:
+        return bool(await session.scalar(
+            select(Mensaje.id).where(Mensaje.telefono == telefono, Mensaje.autor.is_not(None)).limit(1)
+        ))
+
+
 async def ia_pausada(telefono: str) -> bool:
     async with async_session() as session:
         conv = await session.get(Conversacion, telefono)

@@ -137,3 +137,32 @@ async def test_con_ia_pausada_se_guarda_y_no_se_contesta(monkeypatch):
     await main.procesar_mensaje(mensaje("525500000008", "w3", "sigo aqui"))
     assert proveedor.enviados == []
     assert await memory.obtener_historial("525500000008") == [{"role": "user", "content": "sigo aqui"}]
+
+
+async def test_aviso_enlaza_al_panel_y_no_a_whatsapp_personal(monkeypatch):
+    from agent import notify
+
+    monkeypatch.delenv("PANEL_URL", raising=False)
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "x.up.railway.app")
+    assert notify.enlace_panel("52 55 0000 0001") == "https://x.up.railway.app/panel#chat=525500000001"
+
+
+async def test_retomar_con_plantilla_solo_fuera_de_24_horas(entorno, monkeypatch):
+    app, proveedor = entorno
+    enviadas = []
+
+    async def plantilla(tel, nombre, idioma, params):
+        enviadas.append((tel, nombre, params))
+        return True
+
+    proveedor.enviar_plantilla = plantilla
+    admin = admin_de(app)
+    await memory.registrar_entrante("525500000004", "María Pérez", memory.ahora() - timedelta(hours=25))
+    url = "/panel/api/chats/525500000004/retomar"
+    assert admin.post(url, headers=H).status_code == 409  # sin plantilla configurada
+    monkeypatch.setenv("META_TEMPLATE_RETOMAR", "retomar_conversacion")
+    assert admin.post(url, headers=H).status_code == 200
+    assert enviadas == [("525500000004", "retomar_conversacion", ["María", "Administrador"])]
+    assert await memory.ia_pausada("525500000004")
+    await memory.registrar_entrante("525500000004")
+    assert admin.post(url, headers=H).status_code == 409

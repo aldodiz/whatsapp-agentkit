@@ -71,7 +71,9 @@ def cargar_ejecutivos(ruta: str | None = None) -> list[dict]:
             {
                 "id": str(e["id"]),
                 "nombre": str(e.get("nombre") or e["id"]),
-                "telefono": re.sub(r"\D", "", str(e.get("telefono") or "")),
+                # El telefono puede ir en una variable de entorno (el repositorio es publico)
+                "telefono": re.sub(r"\D", "", os.getenv(f"EJECUTIVO_{str(e['id']).upper()}_TELEFONO")
+                                   or str(e.get("telefono") or "")),
                 "activo": bool(e.get("activo", True)),
                 "productos": [str(p) for p in (e.get("productos") or [])],
             }

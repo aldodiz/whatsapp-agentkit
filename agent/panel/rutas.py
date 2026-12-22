@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from agent import leads, routing
 from agent.memory import (
@@ -35,6 +35,11 @@ CABECERAS = {
     "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 }
 # Lo demas se descarga como archivo: nunca se interpreta contenido ajeno en el navegador
+# Debe coincidir con la plantilla aprobada en Meta (ver README)
+TEXTO_RETOMAR = (
+    "Hola {}, te escribe {} de Crecimiento Plus sobre la solicitud de asesoría que nos compartiste. "
+    "Responde a este mensaje para continuar por este chat."
+)
 MIME_EN_LINEA = ("image/jpeg", "image/png", "image/webp", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac",
                  "audio/amr", "video/mp4")
 
@@ -149,6 +154,17 @@ def _nombres_ejecutivos() -> dict:
     return {e["id"]: e["nombre"] for e in routing.cargar_ejecutivos()}
 
 
+async def _marcar_respondidos(sus_leads: list[Lead]):
+    """Ya contesto una persona: esos leads no se reasignan."""
+    for lead in sus_leads:
+        if lead.estado != "atendido":
+            await leads.marcar_atendido(lead.id)
+
+
+def _plantilla_retomar() -> str:
+    return (os.getenv("META_TEMPLATE_RETOMAR") or "").strip()
+
+
 def crear_router(proveedor) -> APIRouter:
     api = APIRouter(prefix="/panel/api", dependencies=[Depends(exigir_cabecera)])
 
@@ -193,6 +209,10 @@ def crear_router(proveedor) -> APIRouter:
             convs = (await session.scalars(
                 select(Conversacion).order_by(Conversacion.actualizado_en.desc()).limit(300)
             )).all()
+            ultimos = select(func.max(Mensaje.id)).group_by(Mensaje.telefono)
+            roles = dict((await session.execute(
+                select(Mensaje.telefono, Mensaje.role).where(Mensaje.id.in_(ultimos))
+            )).all())
         salida = []
         for c in convs:
             sus = por_telefono.get(c.telefono, [])
@@ -200,7 +220,8 @@ def crear_router(proveedor) -> APIRouter:
                 continue
             salida.append({
                 "telefono": c.telefono, "nombre": (sus[0].nombre if sus else "") or c.nombre,
-                "ia_pausada": c.ia_pausada, "actualizado_en": _iso(c.actualizado_en),
+                "ia_pausada": c.ia_pausada,
+                "sin_responder": c.ia_pausada and roles.get(c.telefono) == "user", "actualizado_en": _iso(c.actualizado_en),
                 "ejecutivo": nombres.get(sus[0].ejecutivo_id, "") if sus else "",
             })
         return salida
@@ -217,6 +238,7 @@ def crear_router(proveedor) -> APIRouter:
             "telefono": telefono, "nombre": (sus_leads[0].nombre if sus_leads else "") or conv.nombre,
             "ia_pausada": conv.ia_pausada, "pausada_por": conv.pausada_por,
             "ventana_abierta": _ventana_abierta(conv),
+            "puede_retomar": bool(_plantilla_retomar()),
             "leads": [_lead_publico(l, nombres) for l in sus_leads],
             "mensajes": [
                 {"id": m.id, "role": m.role, "texto": m.content, "tipo": m.tipo or "text",
@@ -248,9 +270,27 @@ def crear_router(proveedor) -> APIRouter:
             raise HTTPException(502, "Meta rechazó el envío. El mensaje NO salió.")
         await guardar_mensaje(telefono, "assistant", texto, autor=usuario.email)
         # Si contesta quien tiene el lead asignado, queda atendido (evita reasignarlo)
-        for lead in sus_leads:
-            if lead.ejecutivo_id == usuario.ejecutivo_id and lead.estado in ("asignado", "reasignado"):
-                await leads.marcar_atendido(lead.id)
+        await _marcar_respondidos(sus_leads)
+        return {"ok": True}
+
+    @api.post("/chats/{telefono}/retomar")
+    async def retomar(telefono: str, usuario: Usuario = Depends(usuario_actual)):
+        """Fuera de las 24 horas solo se puede escribir con una plantilla aprobada por Meta."""
+        conv, sus_leads = await _conversacion_permitida(usuario, telefono)
+        nombre_plantilla = _plantilla_retomar()
+        if not nombre_plantilla or proveedor is None:
+            raise HTTPException(409, "Todavía no hay una plantilla aprobada para retomar conversaciones")
+        if _ventana_abierta(conv):
+            raise HTTPException(409, "La conversación sigue abierta: escribe el mensaje normal")
+        cliente = ((sus_leads[0].nombre if sus_leads else "") or conv.nombre or "").split()
+        quien = (usuario.nombre or "").split()
+        parametros = [cliente[0] if cliente else "de nuevo", quien[0] if quien else "tu asesor"]
+        await pausar_ia(telefono, True, usuario.email)
+        idioma = os.getenv("META_TEMPLATE_LANG") or "es_MX"
+        if not await proveedor.enviar_plantilla(telefono, nombre_plantilla, idioma, parametros):
+            raise HTTPException(502, "Meta rechazó la plantilla. El mensaje NO salió.")
+        await guardar_mensaje(telefono, "assistant", TEXTO_RETOMAR.format(*parametros), autor=usuario.email)
+        await _marcar_respondidos(sus_leads)
         return {"ok": True}
 
     @api.get("/adjuntos/{mensaje_id}")

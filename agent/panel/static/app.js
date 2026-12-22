@@ -2,7 +2,16 @@
 const app = document.getElementById("app");
 let yo = null, vista = "chats", chatActivo = null, reloj = null, turno = 0;
 let tokenActivacion = location.hash.startsWith("#activar=") ? location.hash.slice(9) : "";
-if (tokenActivacion) history.replaceState(null, "", "/panel");
+// Enlace del aviso al ejecutivo: /panel#chat=<telefono>
+function leerEnlaceDeChat() {
+  const m = location.hash.match(/^#chat=(\d+)$/);
+  if (m) { chatActivo = m[1]; vista = "chats"; }
+  return Boolean(m);
+}
+if (leerEnlaceDeChat() || tokenActivacion) history.replaceState(null, "", "/panel");
+window.addEventListener("hashchange", () => {
+  if (leerEnlaceDeChat()) { history.replaceState(null, "", "/panel"); if (yo) ir("chats"); }
+});
 
 function el(tag, attrs = {}, ...hijos) {
   const n = document.createElement(tag);
@@ -91,7 +100,14 @@ function vistaChats() {
     catch (x) { alerta(x.message); }
     boton.disabled = false;
   } }, texto, boton);
-  const hilo = el("section", { class: "hilo" }, cabecera, mensajes, aviso, formulario);
+  const retomar = el("button", { onclick: async () => {
+    retomar.disabled = true;
+    try { await api(`/chats/${chatActivo}/retomar`, "POST"); await refrescar(); }
+    catch (x) { alerta(x.message); }
+    retomar.disabled = false;
+  } }, "Enviar plantilla para retomar");
+  retomar.hidden = true;
+  const hilo = el("section", { class: "hilo" }, cabecera, mensajes, aviso, retomar, formulario);
   const rejilla = el("div", { class: "chats" }, lista, hilo);
   let ultimo = "", fallo = "";
   const alerta = (t) => { fallo = t; aviso.textContent = t; aviso.hidden = false; };
@@ -101,7 +117,7 @@ function vistaChats() {
 
   function abrir(telefono) {
     chatActivo = telefono; ultimo = ""; fallo = ""; texto.value = "";
-    cabecera.hidden = aviso.hidden = formulario.hidden = true;
+    cabecera.hidden = aviso.hidden = formulario.hidden = retomar.hidden = true;
     mensajes.replaceChildren();
     rejilla.classList.toggle("abierto", Boolean(telefono));
     refrescar();
@@ -113,7 +129,8 @@ function vistaChats() {
     lista.replaceChildren(...(chats.length ? chats.map((c) =>
       el("div", { class: "item" + (c.telefono === chatActivo ? " activo" : ""), onclick: () => abrir(c.telefono) },
         el("strong", {}, c.nombre || "+" + c.telefono), " ",
-        c.ia_pausada ? el("span", { class: "etiqueta pausa" }, "IA en pausa") : null,
+        c.sin_responder ? el("span", { class: "etiqueta urgente" }, "Sin responder")
+          : c.ia_pausada ? el("span", { class: "etiqueta pausa" }, "IA en pausa") : null,
         el("small", {}, [fecha(c.actualizado_en), c.ejecutivo].filter(Boolean).join(" · "))))
       : [el("p", { class: "vacio" }, "Todavía no hay chats.")]));
     const pedido = chatActivo;
@@ -140,6 +157,7 @@ function vistaChats() {
       mensajes.scrollTop = mensajes.scrollHeight;
     }
     texto.disabled = boton.disabled = !d.ventana_abierta;
+    retomar.hidden = d.ventana_abierta || !d.puede_retomar;
     const nota = fallo || (!d.ventana_abierta
       ? "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no permite texto libre."
       : d.ia_pausada ? "La IA está en pausa: el cliente solo recibe lo que escribas aquí."
@@ -209,7 +227,7 @@ async function vistaAccesos(enlace = "", para = "") {
 
 async function iniciar() {
   if (tokenActivacion) return pantallaAcceso();
-  try { yo = await api("/yo"); ir("chats"); }
+  try { yo = await api("/yo"); ir(vista); }
   catch { pantallaAcceso(); }
 }
 iniciar();

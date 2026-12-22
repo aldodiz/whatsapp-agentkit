@@ -81,7 +81,7 @@ def test_parametros_de_plantilla_sin_saltos_de_linea():
     params = notify.parametros_plantilla(LEAD)
     assert len(params) == 6
     assert params[0] == "Luis Perez"
-    assert params[4] == "https://wa.me/5215599990000" and params[5] == "7"
+    assert "wa.me" not in params[4] and params[5] == "7"
     assert all("\n" not in p for p in params)
     assert "FUERA DE ZONA" in params[3] and "giro: taller" in params[3]
 

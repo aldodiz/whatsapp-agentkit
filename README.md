@@ -430,7 +430,7 @@ Cliente escribe por WhatsApp (Meta Cloud API)
         agent/routing.py decide: temperatura (reglas), fuera_de_zona, ejecutivo (round-robin)
         agent/leads.py guarda el lead en la tabla `leads`
         agent/notify.py avisa al ejecutivo por WhatsApp (plantilla de Meta)
-   -> Claude le dice al cliente: "Te contactará <nombre del ejecutivo>"
+   -> Claude le dice al cliente: "<nombre del ejecutivo> continuará contigo en este chat"
    -> Tarea de fondo (cada minuto): si nadie marca "ok <id>" a tiempo, reasigna al siguiente ejecutivo
 ```
 
@@ -514,7 +514,7 @@ Nuevo lead de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperatura: {{
 ```
 
 - **Ejemplos para el formulario**: {{1}} María Pérez, {{2}} Crédito Hipotecario, {{3}} caliente,
-  {{4}} Busca departamento de 2.5 millones con enganche de 500 mil, {{5}} https://wa.me/5215512345678, {{6}} 12
+  {{4}} Busca departamento de 2.5 millones con enganche de 500 mil, {{5}} https://tu-dominio/panel#chat=5215512345678, {{6}} 12
 
 El orden de los parámetros lo fija `agent/notify.py` (`parametros_plantilla`). Si no configuras
 `META_TEMPLATE_NUEVO_LEAD`, se intenta texto libre y se registra una advertencia en el log.
@@ -533,7 +533,19 @@ En `https://TU-DOMINIO/panel`: chats, leads, pausar la IA y contestar desde el n
 - WhatsApp solo permite texto libre 24 h después del último mensaje del cliente.
 - Audios, imágenes y documentos: el cliente recibe un aviso pidiéndole que escriba; el archivo se puede abrir
   desde el panel mientras Meta lo conserve.
-- El panel se actualiza cada 5 segundos; no envía notificaciones.
+- El panel se actualiza cada 5 segundos; no envía notificaciones. «Sin responder» marca los chats en pausa
+  cuyo último mensaje es del cliente.
+- Los ejecutivos contestan **solo desde el panel**; el aviso de nuevo lead enlaza al chat del panel, no a `wa.me`.
+  Cualquier respuesta humana marca el lead como atendido.
+- Teléfonos de ejecutivos (solo avisos): `EJECUTIVO_JUDITH_TELEFONO` y `EJECUTIVO_EDUARDO_TELEFONO`.
+
+**Plantilla para retomar chats de más de 24 h** (categoría Utilidad, idioma `es_MX`, sugerido `retomar_conversacion`):
+
+```
+Hola {{1}}, te escribe {{2}} de Crecimiento Plus sobre la solicitud de asesoría que nos compartiste. Responde a este mensaje para continuar por este chat.
+```
+
+Ejemplos: {{1}} María, {{2}} Judith. Cuando Meta la apruebe, pon su nombre en `META_TEMPLATE_RETOMAR`.
 
 ### Pruebas
 

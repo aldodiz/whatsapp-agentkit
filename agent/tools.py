@@ -33,7 +33,7 @@ HERRAMIENTAS = [
         "description": (
             "Registra al cliente como lead y lo asigna a un ejecutivo de Crecimiento Plus. "
             "Llamala UNA vez cuando ya tengas lo esencial del caso, o cuando el cliente pida hablar "
-            "con un asesor. Devuelve el nombre del ejecutivo que lo contactara."
+            "con un asesor. Devuelve el nombre del ejecutivo que seguira la conversacion en este mismo chat."
         ),
         "input_schema": {
             "type": "object",

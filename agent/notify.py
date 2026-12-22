@@ -45,8 +45,18 @@ def resumen_datos(datos: dict) -> str:
     return "; ".join(partes) or "sin datos adicionales"
 
 
-def enlace_wa(telefono: str) -> str:
-    return f"https://wa.me/{re.sub(r'[^0-9]', '', telefono)}"
+def enlace_panel(telefono: str) -> str:
+    """
+    Enlace al chat del cliente DENTRO del panel. A proposito no se usa wa.me: los ejecutivos
+    contestan desde el panel, como Crecimiento Plus, y no desde su WhatsApp personal.
+    """
+    base = (os.getenv("PANEL_URL") or "").strip().rstrip("/")
+    dominio = (os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip()  # Railway lo define solo
+    if not base and dominio:
+        base = f"https://{dominio}"
+    if not base:
+        return "abre el panel de Crecimiento Plus"
+    return f"{base}/panel#chat={re.sub(r'[^0-9]', '', telefono)}"
 
 
 def parametros_plantilla(lead: dict) -> list[str]:
@@ -62,7 +72,7 @@ def parametros_plantilla(lead: dict) -> list[str]:
         _una_linea(producto, 100),
         _una_linea(lead.get("temperatura", ""), 20),
         _una_linea(detalle, 900),
-        enlace_wa(lead["telefono_cliente"]),
+        enlace_panel(lead["telefono_cliente"]),
         str(lead["id"]),
     ]
 
@@ -75,7 +85,7 @@ def texto_libre(lead: dict) -> str:
         f"Producto: {prod}\n"
         f"Temperatura: {temp}\n"
         f"Resumen: {detalle}\n"
-        f"Contacto: {link}\n"
+        f"Contesta en el panel: {link}\n"
         f"Responde 'ok {lid}' cuando lo hayas atendido."
     )
 
@@ -85,6 +95,9 @@ async def notificar_ejecutivo(lead: dict, ejecutivo: dict, proveedor: ProveedorW
     if dry_run():
         print(f"\n[NOTIFY_DRY_RUN] -> {ejecutivo['nombre']} ({ejecutivo['telefono']}):\n{texto_libre(lead)}\n")
         return True
+    if len(ejecutivo.get("telefono", "")) < 10:
+        logger.warning(f"{ejecutivo['id']} no tiene telefono de avisos: vera el lead #{lead['id']} en el panel")
+        return False
     if proveedor is None:
         logger.error("No se puede notificar al ejecutivo: el proveedor de WhatsApp no esta configurado")
         return False
