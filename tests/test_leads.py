@@ -25,7 +25,8 @@ def entrada(**extra):
 
 
 async def test_registra_y_asigna():
-    r = await leads.registrar_lead(TEL, entrada())
+    completos = dict(DATOS_HIPOTECARIO, situacion="ya tengo propiedad vista", plazo="1 a 3 meses")
+    r = await leads.registrar_lead(TEL, entrada(datos=completos))
     assert r["duplicado"] is False
     assert r["ejecutivo"]["id"] == "ana"
     assert r["lead"]["estado"] == "asignado" and r["lead"]["temperatura"] == "caliente"

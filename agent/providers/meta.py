@@ -19,6 +19,35 @@ from agent.providers.base import MensajeEntrante, ProveedorWhatsApp
 logger = logging.getLogger("agentkit")
 
 
+# Avisos que no son un mensaje del cliente: no se contestan
+_TIPOS_IGNORADOS = ("reaction", "system")
+
+
+def _texto_de(msg: dict) -> str | None:
+    """El texto de un mensaje, boton o respuesta interactiva. None si no trae texto."""
+    tipo = msg.get("type")
+    if tipo == "text":
+        return (msg.get("text") or {}).get("body", "")
+    if tipo == "button":  # respuesta rapida de una plantilla
+        return (msg.get("button") or {}).get("text") or None
+    if tipo == "interactive":
+        interactivo = msg.get("interactive") or {}
+        return (interactivo.get(interactivo.get("type", "")) or {}).get("title") or None
+    return None
+
+
+def _registrar_fallo(estado: dict) -> None:
+    """Meta avisa que un mensaje no se entrego. Solo se registra; no se reintenta."""
+    errores = "; ".join(
+        f"{e.get('code')} {e.get('title', '')} {(e.get('error_data') or {}).get('details', '')}".strip()
+        for e in estado.get("errors") or []
+    )
+    logger.error(
+        f"WhatsApp no entrego el mensaje {estado.get('id')} a {estado.get('recipient_id')}: "
+        f"{errores or 'sin detalle'}"
+    )
+
+
 class ProveedorMeta(ProveedorWhatsApp):
     """Proveedor de WhatsApp usando la API oficial de Meta (Cloud API)."""
 
@@ -59,6 +88,9 @@ class ProveedorMeta(ProveedorWhatsApp):
     async def verificar_firma(self, request: Request) -> bool:
         """Compara el header X-Hub-Signature-256 contra el HMAC-SHA256 del cuerpo crudo."""
         if not self.app_secret:
+            if os.getenv("ENVIRONMENT") == "production":
+                logger.error("Webhook rechazado: en produccion META_APP_SECRET es obligatorio")
+                return False
             return True  # modo pruebas, ya se advirtio al arrancar
 
         cabecera = request.headers.get("X-Hub-Signature-256", "")
@@ -92,17 +124,25 @@ class ProveedorMeta(ProveedorWhatsApp):
         for entry in body.get("entry", []):
             for change in entry.get("changes", []):
                 value = change.get("value") or {}
+                for estado in value.get("statuses", []):
+                    if estado.get("status") == "failed":
+                        _registrar_fallo(estado)
                 for msg in value.get("messages", []):
-                    if msg.get("type") != "text":
-                        continue  # por ahora solo texto
+                    if msg.get("type") in _TIPOS_IGNORADOS:
+                        continue
+                    texto = _texto_de(msg)
+                    contexto = {"evento_id": msg.get("id", "")}
+                    if texto is None:
+                        texto = ""
+                        contexto["no_texto"] = True
                     mensajes.append(
                         MensajeEntrante(
                             telefono=msg.get("from", ""),
-                            texto=(msg.get("text") or {}).get("body", ""),
+                            texto=texto,
                             mensaje_id=msg.get("id", ""),
                             # Meta solo entrega mensajes entrantes por este canal
                             es_propio=False,
-                            contexto={"evento_id": msg.get("id", "")},
+                            contexto=contexto,
                         )
                     )
         return mensajes

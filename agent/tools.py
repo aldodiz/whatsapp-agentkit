@@ -11,7 +11,7 @@ temperatura y de ejecutivo la toma el codigo (routing.py).
 
 import logging
 
-from agent import horario, leads, routing
+from agent import embudo, horario, leads, routing
 from agent.memory import ahora
 from agent.notify import notificar_ejecutivo
 from agent.providers.base import ProveedorWhatsApp
@@ -33,7 +33,8 @@ HERRAMIENTAS = [
         "description": (
             "Registra al cliente como lead y lo asigna a un ejecutivo de Crecimiento Plus. "
             "Llamala UNA vez cuando ya tengas lo esencial del caso, o cuando el cliente pida hablar "
-            "con un asesor. Devuelve el nombre del ejecutivo que lo contactara."
+            "con un asesor. Devuelve si se asigno un asesor y, en ese caso, su nombre. Se puede volver "
+            "a llamar si un caso sin asesor cambia o la persona pide un asesor."
         ),
         "input_schema": {
             "type": "object",
@@ -51,7 +52,8 @@ HERRAMIENTAS = [
                         "Datos del caso con las claves indicadas en el prompt para ese producto "
                         "(uso, valor_inmueble, enganche, tipo_ingreso, comprueba_ingresos, banco_actual, saldo, "
                         "mensualidad, anos_restantes, al_corriente, giro, antiguedad, destino, monto, "
-                        "inmueble_a_su_nombre, libre_de_gravamen, solucion, detalle)."
+                        "inmueble_a_su_nombre, libre_de_gravamen, solucion, detalle, situacion, objetivo, "
+                        "empleo, preocupacion, ingreso, plazo)."
                     ),
                     "additionalProperties": True,
                 },
@@ -63,7 +65,14 @@ HERRAMIENTAS = [
                 "temperatura": {
                     "type": "string",
                     "enum": list(routing.TEMPERATURAS),
-                    "description": "Tu sugerencia: caliente, tibio o frio. El sistema la valida.",
+                    "description": (
+                        "Tu sugerencia: caliente, tibio o frio. El sistema la valida "
+                        "(en hipotecario la decide el sistema)."
+                    ),
+                },
+                "pide_asesor": {
+                    "type": "boolean",
+                    "description": "true SOLO si la persona pidio explicitamente hablar con un asesor o ejecutivo.",
                 },
             },
             "required": ["producto", "nombre", "resumen", "temperatura"],
@@ -74,6 +83,9 @@ HERRAMIENTAS = [
 
 async def registrar_lead(telefono: str, entrada: dict) -> dict:
     """Ejecuta registrar_lead y devuelve lo que el modelo necesita saber (nada de datos internos)."""
+    datos = entrada.get("datos") if isinstance(entrada.get("datos"), dict) else {}
+    if entrada.get("producto") == "hipotecario" and "sustitu" in embudo.normalizar(datos.get("objetivo")):
+        return {"ok": False, "error": "El objetivo es sustitucion de hipoteca: usa producto 'sustitucion'."}
     try:
         resultado = await leads.registrar_lead(telefono, entrada)
     except ValueError as e:
@@ -88,8 +100,25 @@ async def registrar_lead(telefono: str, entrada: dict) -> dict:
             # El lead ya quedo guardado; si el aviso falla, la reasignacion lo reintenta.
             logger.error(f"Lead #{lead['id']} guardado pero no se pudo notificar: {e}")
 
+    if lead["estado"] in embudo.ESTADOS_SIN_ASESOR:
+        return {
+            "ok": True,
+            "duplicado": False,
+            "lead_id": lead["id"],
+            "ejecutivo": "",
+            "asesor_asignado": False,
+            "nota": (
+                "Los datos quedaron guardados pero NO se asigno ningun asesor. No digas que lo van a "
+                "contactar ni que fue rechazado o no califica. Agradece, ofrece orientacion general y "
+                "dile que puede pedir hablar con un asesor cuando quiera."
+            ),
+            "fuera_de_zona": False,
+            "fuera_de_horario": False,
+        }
+
     return {
         "ok": True,
+        "asesor_asignado": ejecutivo is not None,
         "duplicado": duplicado,
         "lead_id": lead["id"],
         "ejecutivo": routing.primer_nombre(ejecutivo["nombre"]) if ejecutivo else "",

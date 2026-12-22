@@ -156,7 +156,7 @@ async def generar_respuesta(
     """
     global _soporta_esfuerzo
 
-    if not mensaje or len(mensaje.strip()) < 2:
+    if not mensaje or not mensaje.strip():
         return obtener_mensaje_fallback(), False
 
     if ejecutar_herramienta is None:

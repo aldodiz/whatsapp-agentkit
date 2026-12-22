@@ -438,8 +438,8 @@ Reglas importantes:
 
 - **Handoff**: si el cliente ya tiene un lead asignado, el agente no recalifica; responde dudas generales
   y le recuerda que su ejecutivo lo contactará. No se crea otro lead del mismo producto en 30 días
-  (un producto distinto sí crea uno nuevo).
-- **Temperatura** (`caliente` / `tibio` / `frio`): Claude sugiere, el código solo puede **bajarla**: faltan
+  (un producto distinto sí crea uno nuevo; un hipotecario que quedó sin asesor se vuelve a evaluar).
+- **Temperatura** (`caliente` / `tibio` / `frio`; hipotecario tiene sus propias reglas, ver abajo): Claude sugiere, el código solo puede **bajarla**: faltan
   datos clave del producto, fuera de zona, no comprueba ingresos, no va al corriente o el inmueble no es suyo.
 - **Fuera de zona**: se marca `fuera_de_zona` (lista `zonas_cobertura` en `config/business.yaml`) pero el lead se asigna igual.
 - **Privacidad y límites**: el agente nunca pide CURP, RFC, estados de cuenta, documentos ni contraseñas, no promete
@@ -518,6 +518,24 @@ Nuevo lead #{{6}} de Crecimiento Plus. Cliente: {{1}}. Producto: {{2}}. Temperat
 
 El orden de los parámetros lo fija `agent/notify.py` (`parametros_plantilla`). Si no configuras
 `META_TEMPLATE_NUEVO_LEAD`, se intenta texto libre y se registra una advertencia en el log.
+
+### Embudo hipotecario y formulario de Meta
+
+Solo para crédito hipotecario: el bot usa las respuestas del formulario instantáneo (Lead Ads), no las vuelve a preguntar y el código clasifica al prospecto (reglas y umbrales en `config/embudo.yaml`). Calientes y tibios van a un ejecutivo; fríos y no viables quedan guardados sin asignar, salvo que pidan un asesor.
+
+Para conectar el formulario:
+
+1. En tu app de Meta → Webhooks, elige el objeto **Page**, usa la misma URL `/webhook` y el mismo verify token, y suscribe el campo `leadgen`. Los envíos se firman con el mismo `META_APP_SECRET`, así que la Página y WhatsApp deben estar en la misma app.
+2. Suscribe la Página a la app: `POST /{page-id}/subscribed_apps?subscribed_fields=leadgen` con el token de la Página.
+3. Genera un token de Página (de preferencia desde un usuario del sistema, para que no caduque) con `leads_retrieval`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement`, `pages_manage_ads` y `ads_management`, y ponlo en `META_PAGE_ACCESS_TOKEN`. Fuera del modo de desarrollo, Meta puede exigir revisión de la app para estos permisos.
+4. En la pantalla de agradecimiento del formulario agrega un botón con el enlace a WhatsApp (cambia el número de ejemplo por el del agente):
+   `https://wa.me/52XXXXXXXXXX?text=Hola%2C%20vengo%20del%20formulario%20de%20Crecimiento%20PLUS`
+5. El formulario debe pedir el teléfono: las respuestas se relacionan con el chat por sus últimos 10 dígitos. Si cambias el texto de una pregunta u opción, actualiza `config/embudo.yaml`; lo que no se reconozca se guarda crudo y se avisa en el log.
+6. Prueba con la herramienta de pruebas de Lead Ads de Meta y revisa el log.
+
+El seguimiento a fríos (7, 14 y 30 días) está apagado. Para activarlo crea una plantilla aprobada con `{{1}}` = nombre, que explique que pueden responder BAJA, y define `NUTRICION_ACTIVA=1` y `META_TEMPLATE_NUTRICION`.
+
+En producción (`ENVIRONMENT=production`) el webhook rechaza todo si falta `META_APP_SECRET`.
 
 ### Pruebas
 

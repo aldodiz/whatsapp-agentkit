@@ -71,14 +71,19 @@ def test_telefono_se_reconoce_con_o_sin_el_1_de_mexico():
 # ── Temperatura ──
 
 def test_temperatura_completa_respeta_sugerencia():
-    assert routing.calcular_temperatura("hipotecario", DATOS_HIPOTECARIO, "caliente") == "caliente"
-    assert routing.calcular_temperatura("hipotecario", DATOS_HIPOTECARIO, "frio") == "frio"
+    # hipotecario: decide el codigo, la sugerencia del modelo no cuenta
+    completos = dict(DATOS_HIPOTECARIO, situacion="ya tengo propiedad vista", plazo="este mes")
+    assert routing.calcular_temperatura("hipotecario", completos, "frio") == "caliente"
+    pyme = {"giro": "x", "antiguedad": "1", "destino": "x", "monto": 1}
+    assert routing.calcular_temperatura("pyme", pyme, "caliente") == "caliente"
+    assert routing.calcular_temperatura("pyme", pyme, "frio") == "frio"
 
 
 def test_temperatura_con_datos_faltantes_es_tibio_como_maximo():
     incompletos = {k: v for k, v in DATOS_HIPOTECARIO.items() if k != "enganche"}
     assert routing.calcular_temperatura("hipotecario", incompletos, "caliente") == "tibio"
-    assert routing.calcular_temperatura("hipotecario", incompletos, "frio") == "frio"
+    assert routing.calcular_temperatura("pyme", {"giro": "x"}, "caliente") == "tibio"
+    assert routing.calcular_temperatura("pyme", {"giro": "x"}, "frio") == "frio"
 
 
 def test_temperatura_sugerencia_invalida_es_tibio():

@@ -18,6 +18,7 @@ from pathlib import Path
 import yaml
 from sqlalchemy import select
 
+from agent import embudo
 from agent.memory import EstadoReparto, async_session
 
 logger = logging.getLogger("agentkit")
@@ -29,8 +30,8 @@ PRODUCTOS = ("hipotecario", "sustitucion", "pyme", "liquidez", "portafolio360")
 TEMPERATURAS = ("frio", "tibio", "caliente")  # de menor a mayor
 
 # Datos clave por producto: si falta alguno, la temperatura maxima es "tibio".
+# hipotecario no esta aqui: tiene sus propias reglas en embudo.py.
 CAMPOS_CLAVE = {
-    "hipotecario": ["uso", "valor_inmueble", "enganche", "tipo_ingreso", "comprueba_ingresos"],
     "sustitucion": ["banco_actual", "saldo", "mensualidad", "anos_restantes", "al_corriente"],
     "pyme": ["giro", "antiguedad", "destino", "monto"],
     "liquidez": ["inmueble_a_su_nombre", "libre_de_gravamen", "valor_inmueble", "destino"],
@@ -144,7 +145,10 @@ def calcular_temperatura(
     producto: str, datos: dict, sugerida: str, fuera_de_zona: bool = False
 ) -> str:
     """
-    El modelo sugiere; el codigo solo puede BAJAR la temperatura, nunca subirla.
+    hipotecario: la decide embudo.clasificar() (la sugerencia del modelo se ignora); fuera de
+    zona o sin comprobar ingresos, "tibio" como maximo. Puede devolver "no_viable".
+
+    Demas productos: el modelo sugiere; el codigo solo puede BAJAR la temperatura, nunca subirla.
       - sugerencia invalida -> tibio
       - faltan datos clave del producto -> tibio como maximo
       - fuera de zona -> tibio como maximo
@@ -152,13 +156,17 @@ def calcular_temperatura(
         (si ademas es liquidez y el inmueble no es suyo: frio)
     """
     datos = datos or {}
+    if producto == "hipotecario":
+        temp, _ = embudo.clasificar(datos)
+        if temp == "caliente" and (fuera_de_zona or _es_no(datos.get("comprueba_ingresos"))):
+            temp = "tibio"
+        return temp
+
     temp = sugerida if sugerida in TEMPERATURAS else "tibio"
 
     if any(_falta(datos, c) for c in CAMPOS_CLAVE.get(producto, [])):
         temp = _tope(temp, "tibio")
     if fuera_de_zona:
-        temp = _tope(temp, "tibio")
-    if producto == "hipotecario" and _es_no(datos.get("comprueba_ingresos")):
         temp = _tope(temp, "tibio")
     if producto == "sustitucion" and _es_no(datos.get("al_corriente")):
         temp = _tope(temp, "tibio")
@@ -174,7 +182,14 @@ def candidatos_para(producto: str, ejecutivos: list[dict]) -> list[dict]:
     Activos que atienden ese producto. Si el producto no lo atiende ninguno
     (o ningun ejecutivo declara productos), se reparte entre todos los activos.
     """
-    activos = [e for e in ejecutivos if e["activo"]]
+    activos = []
+    for e in ejecutivos:
+        if not e["activo"]:
+            continue
+        if len(normalizar_telefono(e["telefono"])) < 10:
+            logger.error(f"Ejecutivo {e['id']} con telefono invalido (menos de 10 digitos): no recibe leads")
+            continue
+        activos.append(e)
     por_producto = [e for e in activos if e["productos"] and producto in e["productos"]]
     if por_producto:
         return por_producto

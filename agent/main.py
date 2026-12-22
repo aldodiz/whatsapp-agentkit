@@ -16,17 +16,15 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from agent import routing, tools
+from agent import cola, embudo, formularios, leads, nutricion, routing, tools
 from agent.brain import generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.contexto import construir_contexto
 from agent.reasignacion import bucle_reasignacion
 from agent.memory import (
-    guardar_mensaje,
     inicializar_db,
     liberar_evento,
     limpiar_eventos_viejos,
-    marcar_evento_procesado,
     obtener_historial,
 )
 from agent.providers import obtener_proveedor
@@ -53,6 +51,13 @@ PORT = int(os.getenv("PORT", "8000"))
 # medio segundo despues la pregunta de verdad: sin esto los dos mensajes se procesarian
 # en paralelo, los dos leerian el mismo historial y las escrituras quedarian intercaladas.
 _candados: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+# Referencias a las tareas que se retoman al arrancar (sin ellas asyncio podria descartarlas)
+_tareas_retomadas: set[asyncio.Task] = set()
+
+AVISO_SOLO_TEXTO = (
+    "Por ahora solo puedo leer mensajes de texto. ¿Me lo escribes, por favor?"
+)
 
 # Si la configuracion esta mal, guardamos el error y lo mostramos en el health check,
 # en vez de reventar en el import y dejar a Railway reiniciando el contenedor a ciegas.
@@ -86,15 +91,31 @@ async def lifespan(app: FastAPI):
         logger.error(f"Proveedor de WhatsApp NO configurado: {error_configuracion}")
 
     tools.configurar_proveedor(proveedor)
-    tarea_reasignacion = asyncio.create_task(bucle_reasignacion(proveedor))
+    await retomar_pendientes()
+    tareas_fondo = [
+        asyncio.create_task(bucle_reasignacion(proveedor)),
+        asyncio.create_task(formularios.bucle_embudo(proveedor)),
+    ]
 
     yield
 
-    tarea_reasignacion.cancel()
-    try:
-        await tarea_reasignacion
-    except asyncio.CancelledError:
-        pass
+    for tarea in tareas_fondo:
+        tarea.cancel()
+    await asyncio.gather(*tareas_fondo, return_exceptions=True)
+
+
+async def retomar_pendientes() -> int:
+    """Vuelve a procesar lo que quedo sin contestar antes de un reinicio."""
+    if proveedor is None:
+        return 0
+    mensajes = await cola.pendientes()
+    for msg in mensajes:
+        tarea = asyncio.create_task(procesar_mensaje(msg))
+        _tareas_retomadas.add(tarea)
+        tarea.add_done_callback(_tareas_retomadas.discard)
+    if mensajes:
+        logger.info(f"Se retoman {len(mensajes)} mensajes sin contestar")
+    return len(mensajes)
 
 
 app = FastAPI(title="AgentKit — WhatsApp AI Agent", version="2.0.0", lifespan=lifespan)
@@ -152,6 +173,22 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
     if not await proveedor.verificar_firma(request):
         raise HTTPException(status_code=401, detail="Firma del webhook invalida")
 
+    # La pagina de Facebook (Lead Ads) y WhatsApp llegan a la misma URL
+    try:
+        cuerpo = await request.json()
+        es_pagina = cuerpo.get("object") == "page"
+        ids = formularios.extraer_leadgen_ids(cuerpo) if es_pagina else []
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"No se pudo leer el webhook: {e}")
+        return {"status": "ignorado"}
+    if es_pagina:
+        nuevos = 0
+        for leadgen_id in ids:
+            if await formularios.encolar(leadgen_id):
+                tareas.add_task(formularios.procesar, leadgen_id)
+                nuevos += 1
+        return {"status": "ok", "encolados": nuevos}
+
     try:
         mensajes = await proveedor.parsear_webhook(request)
     except Exception as e:  # noqa: BLE001
@@ -161,13 +198,13 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
 
     encolados = 0
     for msg in mensajes:
-        if msg.es_propio or not msg.texto.strip():
+        if msg.es_propio or not (msg.texto.strip() or msg.contexto.get("no_texto")):
             continue
 
-        # La entrega es "al menos una vez": el mismo evento puede llegar dos veces
-        evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
-        if evento_id and not await marcar_evento_procesado(evento_id):
-            logger.info(f"Evento repetido, se ignora: {evento_id}")
+        # La entrega es "al menos una vez": el mismo evento puede llegar dos veces.
+        # Se guarda ANTES de contestar 200 para poder retomarlo tras un reinicio.
+        if not await cola.encolar(msg):
+            logger.info(f"Evento repetido, se ignora: {cola.evento_de(msg)}")
             continue
 
         logger.info(f"Mensaje de {msg.telefono}: {msg.texto}")
@@ -184,24 +221,38 @@ async def procesar_mensaje(msg: MensajeEntrante):
     Se toma un candado por telefono: dos mensajes seguidos del mismo cliente se
     atienden en orden, no en paralelo, para que el historial no se mezcle.
     """
-    evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
+    evento_id = cola.evento_de(msg)
 
     async with _candados[msg.telefono]:
         try:
             # El historial se lee ANTES de guardar el mensaje actual: brain.py agrega
             # el mensaje nuevo al final, y asi no queda duplicado.
+            texto_usuario = msg.texto
             ejecutivo = routing.buscar_ejecutivo_por_telefono(msg.telefono)
             if ejecutivo is not None:
                 # Un ejecutivo escribiendo: se interpreta como comando, NO va a Claude.
                 respuesta = await manejar_mensaje_ejecutivo(ejecutivo, msg.texto)
                 es_respuesta_real = False
+            elif msg.contexto.get("no_texto"):
+                # Se pide texto una sola vez: si ya fue lo ultimo que dijimos, no se repite
+                historial = await obtener_historial(msg.telefono)
+                if historial and historial[-1]["content"] == AVISO_SOLO_TEXTO:
+                    await cola.marcar(evento_id, "respondido")
+                    return
+                respuesta, es_respuesta_real = AVISO_SOLO_TEXTO, True
+                texto_usuario = "[envio un mensaje que no es de texto]"
+            elif nutricion.es_baja(msg.texto):
+                await nutricion.dar_de_baja(msg.telefono)
+                respuesta, es_respuesta_real = nutricion.MENSAJE_BAJA, True
             else:
+                await registrar_si_ya_califica(msg)
                 historial = await obtener_historial(msg.telefono)
                 contexto = await construir_contexto(msg.telefono)
                 respuesta, es_respuesta_real = await generar_respuesta(
                     msg.texto, historial, telefono=msg.telefono, contexto_extra=contexto
                 )
 
+            await cola.marcar(evento_id, "enviando")
             enviado = await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto)
 
             if not enviado:
@@ -210,22 +261,49 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 # si no, el reintento del proveedor se descartaria por duplicado y el cliente
                 # se quedaria sin respuesta para siempre.
                 logger.error(f"No se pudo enviar la respuesta a {msg.telefono}; se libera el evento")
+                await cola.marcar(evento_id, "pendiente", sumar_intento=True)
                 await liberar_evento(evento_id)
                 return
 
             # Solo se guarda en el historial lo que de verdad es conversacion. Los avisos
             # tecnicos ("estoy teniendo problemas") no son un turno del agente: guardarlos
             # los deja contaminando el contexto de todos los mensajes que vengan despues.
-            if es_respuesta_real:
-                await guardar_mensaje(msg.telefono, "user", msg.texto)
-                await guardar_mensaje(msg.telefono, "assistant", respuesta)
+            turnos = [("user", texto_usuario), ("assistant", respuesta)] if es_respuesta_real else []
+            await cola.completar(evento_id, msg.telefono, turnos)
 
             logger.info(f"Respuesta enviada a {msg.telefono}: {respuesta}")
 
         except Exception as e:  # noqa: BLE001
             logger.exception(f"Error procesando el mensaje de {msg.telefono}: {e}")
+            await cola.marcar(evento_id, "fallido")
             await liberar_evento(evento_id)
             try:
                 await proveedor.enviar_mensaje(msg.telefono, obtener_mensaje_error(), msg.contexto)
             except Exception:  # noqa: BLE001
                 logger.error("Tampoco se pudo avisarle al cliente del error")
+
+
+async def registrar_si_ya_califica(msg: MensajeEntrante) -> None:
+    """
+    Si llega el saludo del formulario y sus respuestas ya lo hacen caliente, se registra de
+    inmediato, sin depender de que el modelo llame a la herramienta.
+    """
+    if not embudo.es_saludo_formulario(msg.texto) or "investigando" in embudo.normalizar(msg.texto):
+        return
+    formulario = await formularios.formulario_reciente(msg.telefono)
+    if not formulario or embudo.clasificar(formulario["respuestas"])[0] != "caliente":
+        return
+    if any(
+        l["producto"] == "hipotecario" and l["estado"] not in embudo.ESTADOS_SIN_ASESOR
+        for l in await leads.leads_recientes(msg.telefono)
+    ):
+        return
+    resultado = await tools.registrar_lead(
+        msg.telefono,
+        {
+            "producto": "hipotecario",
+            "nombre": formulario["nombre"],
+            "resumen": "Registrado con las respuestas del formulario de Meta.",
+        },
+    )
+    logger.info(f"Lead caliente registrado desde el formulario: {resultado}")

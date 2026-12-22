@@ -7,7 +7,14 @@ services:
       - .env
     environment:
       PORT: 8000
+      # La base va en un volumen para que no se pierda al recrear el contenedor.
+      # Para PostgreSQL, define DATABASE_URL_DOCKER en .env.
+      DATABASE_URL: ${DATABASE_URL_DOCKER:-sqlite+aiosqlite:////app/data/agentkit.db}
     volumes:
+      - datos:/app/data
       - ./knowledge:/app/knowledge
       - ./config:/app/config
     restart: unless-stopped
+
+volumes:
+  datos:

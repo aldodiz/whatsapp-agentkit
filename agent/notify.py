@@ -52,9 +52,18 @@ def enlace_wa(telefono: str) -> str:
 def parametros_plantilla(lead: dict) -> list[str]:
     """Orden fijo de {{1}}..{{6}}; debe coincidir con la plantilla enviada a Meta (ver README)."""
     producto = NOMBRES_PRODUCTO.get(lead["producto"], lead["producto"])
-    detalle = resumen_datos(lead.get("datos"))
+    datos = dict(lead.get("datos") or {})
+    # Las marcas van al principio para que el recorte del parametro no se las lleve
+    marcas = []
+    if datos.get("inconsistencia"):
+        marcas.append(f"INCONSISTENCIA ({datos.pop('inconsistencia')})")
+    if datos.get("motivo_asignacion"):
+        marcas.append(f"ASIGNADO PORQUE {str(datos.pop('motivo_asignacion')).upper()}")
+    detalle = resumen_datos(datos)
     if lead.get("resumen"):
         detalle = f"{lead['resumen']} | {detalle}"
+    if marcas:
+        detalle = " | ".join(marcas + [detalle])
     if lead.get("fuera_de_zona"):
         detalle += " | FUERA DE ZONA"
     return [

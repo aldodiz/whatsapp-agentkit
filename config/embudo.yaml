@@ -1,0 +1,55 @@
+# Embudo hipotecario: umbrales de clasificación, mapa del formulario de Meta y seguimiento.
+# Solo afecta al producto "hipotecario". La temperatura la decide el código (agent/embudo.py).
+
+umbrales:                      # pesos MXN
+  ingreso_minimo: 15000        # ingreso mensual menor a esto: frío (o no viable, ver abajo)
+  valor_no_viable: 800000      # ingreso menor al mínimo y propiedad de este valor o más: no viable
+  enganche_caliente: 150000    # caliente exige más que esto
+  dias_formulario: 30          # cuánto tiempo se usan las respuestas guardadas
+
+# Frase del mensaje precargado del enlace wa.me (se compara sin acentos ni signos)
+saludo_formulario: "vengo del formulario de Crecimiento PLUS"
+
+# Cómo reconocer cada pregunta. "igual": el nombre del campo es exactamente eso;
+# "contiene": el nombre incluye esa frase. Todo se compara sin acentos, signos ni guiones bajos.
+# Se evalúan en este orden.
+preguntas:
+  telefono:
+    igual: [phone number, telefono, numero de telefono, whatsapp number, whatsapp, numero de whatsapp]
+  nombre:
+    igual: [full name, nombre, nombre completo, first name]
+  apellido:
+    igual: [last name, apellido]
+  propiedad_vista:
+    contiene: [propiedad vista]
+  valor_inmueble:
+    contiene: [valor aproximado de la propiedad, valor de la propiedad, valor del inmueble]
+  ingreso:
+    contiene: [ingreso mensual, ingresos mensuales]
+  enganche:
+    contiene: [enganche]
+  plazo:
+    contiene: [cuando te gustaria avanzar, cuando quieres comprar, plazo]
+  tipo_credito:
+    contiene: [tipo de credito]
+
+# Opciones reconocidas (coincidencia exacta). El código usa las claves de la izquierda.
+opciones:
+  propiedad_vista:
+    "si": [si, "si ya la tengo", ya tengo propiedad vista]
+    "no": [no]
+    buscando: [estoy buscando opciones, estoy buscando, buscando opciones]
+  situacion:
+    con_propiedad: [ya tengo propiedad vista, tengo propiedad vista, ya tengo una propiedad vista, con propiedad]
+    buscando: [estoy buscando, buscando, estoy buscando opciones]
+    calificar: [quiero saber si califico, saber si califico]
+    investigando: [solo estoy investigando, solo investigando, estoy investigando, investigando]
+  plazo:
+    este_mes: [este mes]
+    meses_1_3: [1 a 3 meses, de 1 a 3 meses, entre 1 y 3 meses, 1 3 meses]
+    meses_3_6: [3 a 6 meses, de 3 a 6 meses, entre 3 y 6 meses, 3 6 meses]
+    mas_adelante: [mas adelante]
+
+# Seguimiento a leads fríos (solo si NUTRICION_ACTIVA=1 y hay plantilla aprobada).
+nutricion:
+  dias: [7, 14, 30]

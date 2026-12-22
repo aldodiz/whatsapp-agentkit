@@ -100,6 +100,7 @@ class Lead(Base):
     resumen: Mapped[str] = mapped_column(Text, default="")
     ejecutivo_id: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     # pendiente (sin ejecutivo disponible) | asignado | reasignado | atendido
+    # hipotecario sin asesor: nutricion | no_calificado
     estado: Mapped[str] = mapped_column(String(20), default="asignado", index=True)
     intentos: Mapped[int] = mapped_column(Integer, default=0)  # reasignaciones hechas
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
@@ -114,6 +115,59 @@ class EstadoReparto(Base):
 
     clave: Mapped[str] = mapped_column(String(300), primary_key=True)
     ultimo_ejecutivo_id: Mapped[str] = mapped_column(String(50))
+
+
+class Formulario(Base):
+    """Un envio del formulario instantaneo de Meta (Lead Ads)."""
+
+    __tablename__ = "formularios"
+
+    leadgen_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    telefono: Mapped[str] = mapped_column(String(10), default="", index=True)  # ultimos 10 digitos
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    respuestas: Mapped[dict] = mapped_column(JSON, default=dict)  # lo reconocido
+    crudo: Mapped[dict] = mapped_column(JSON, default=dict)  # lo que no se reconocio, tal cual
+    # pendiente (falta descargarlo) | listo | error
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente", index=True)
+    intentos: Mapped[int] = mapped_column(Integer, default=0)
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    ultimo_intento: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MensajeEnCola(Base):
+    """Mensaje recibido, guardado antes de contestar 200 para retomarlo si el proceso se reinicia."""
+
+    __tablename__ = "cola_entrante"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    evento_id: Mapped[str] = mapped_column(String(200), unique=True)
+    telefono: Mapped[str] = mapped_column(String(50), index=True)
+    texto: Mapped[str] = mapped_column(Text, default="")
+    mensaje_id: Mapped[str] = mapped_column(String(200), default="")
+    contexto: Mapped[dict] = mapped_column(JSON, default=dict)
+    # pendiente | enviando | respondido | fallido | omitido
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente", index=True)
+    intentos: Mapped[int] = mapped_column(Integer, default=0)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+
+class BajaNutricion(Base):
+    """Telefonos que escribieron BAJA: no reciben mensajes de seguimiento."""
+
+    __tablename__ = "bajas_nutricion"
+
+    telefono: Mapped[str] = mapped_column(String(10), primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+
+class EnvioNutricion(Base):
+    """Seguimientos ya enviados, para no repetirlos."""
+
+    __tablename__ = "envios_nutricion"
+
+    lead_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    dia: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
 
 
 async def inicializar_db():

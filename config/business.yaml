@@ -46,6 +46,19 @@ zonas_cobertura:
   - coyoacan
   - benito juarez
   - alvaro obregon
+  - azcapotzalco
+  - cuajimalpa
+  - cuauhtemoc
+  - gustavo a madero
+  - gustavo a. madero
+  - iztacalco
+  - iztapalapa
+  - magdalena contreras
+  - miguel hidalgo
+  - milpa alta
+  - tlalpan
+  - venustiano carranza
+  - xochimilco
 
 # Horario de atención de los ejecutivos (zona horaria y rangos HH:MM-HH:MM por día).
 # Un día que no aparece está cerrado. Las reasignaciones solo cuentan tiempo dentro de este horario.
