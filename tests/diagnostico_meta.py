@@ -52,6 +52,17 @@ info = get("debug_token", input_token=TOKEN).get("data", {})
 print("token valido:", info.get("is_valid"), "| expira:", info.get("expires_at"), "| app:", info.get("application"))
 print("permisos:", info.get("scopes"))
 wabas = {i for s in info.get("granular_scopes", []) if s.get("scope", "").startswith("whatsapp_business") for i in s.get("target_ids", [])}
+if not wabas:
+    # El token de usuario del sistema no lista la WABA en debug_token: se busca por otras vias
+    wabas |= {x["id"] for x in get("me/assigned_whatsapp_business_accounts").get("data", [])}
+if not wabas:
+    for b in get("me/businesses").get("data", []):
+        for via in ("owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"):
+            wabas |= {x["id"] for x in get(f"{b['id']}/{via}").get("data", [])}
+if not wabas:
+    w = get(PID, fields="whatsapp_business_account").get("whatsapp_business_account", {})
+    wabas |= {w["id"]} if w.get("id") else set()
+print("cuentas de WhatsApp encontradas:", len(wabas))
 for w in sorted(wabas):
     nums = get(f"{w}/phone_numbers", fields="id").get("data", [])
     mio = any(x.get("id") == PID for x in nums)
