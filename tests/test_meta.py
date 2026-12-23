@@ -125,3 +125,11 @@ async def test_plantilla_que_falla_cae_a_texto_libre(monkeypatch):
     p = ProveedorFalso(plantilla_ok=False)
     assert await notify.notificar_ejecutivo(LEAD, EJEC, p) is True
     assert [c[0] for c in p.llamadas] == ["plantilla", "texto"]
+
+
+def test_cuenta_de_mensajeria_solo_si_esta_configurada(monkeypatch):
+    p = ProveedorMeta()
+    monkeypatch.setenv("META_MESSAGING_ACCOUNT_ID", "")
+    assert "messaging_account_id" not in p._cuerpo({"to": "1"})
+    monkeypatch.setenv("META_MESSAGING_ACCOUNT_ID", " 123 ")
+    assert p._cuerpo({"to": "1"}) == {"messaging_product": "whatsapp", "to": "1", "messaging_account_id": "123"}

@@ -176,6 +176,14 @@ class ProveedorMeta(ProveedorWhatsApp):
 
     # ── Enviar ───────────────────────────────────────────────────────────
 
+    def _cuerpo(self, datos: dict) -> dict:
+        """Cuerpo de un envio. Indica la cuenta de mensajeria solo si esta configurada."""
+        base = {"messaging_product": "whatsapp", **datos}
+        cuenta = os.getenv("META_MESSAGING_ACCOUNT_ID", "").strip()
+        if cuenta:
+            base["messaging_account_id"] = cuenta
+        return base
+
     async def enviar_mensaje(
         self, telefono: str, mensaje: str, contexto: dict | None = None
     ) -> bool:
@@ -190,12 +198,7 @@ class ProveedorMeta(ProveedorWhatsApp):
             async with httpx.AsyncClient(timeout=30.0) as cliente:
                 r = await cliente.post(
                     url,
-                    json={
-                        "messaging_product": "whatsapp",
-                        "to": telefono,
-                        "type": "text",
-                        "text": {"body": mensaje},
-                    },
+                    json=self._cuerpo({"to": telefono, "type": "text", "text": {"body": mensaje}}),
                     headers={
                         "Authorization": f"Bearer {self.access_token}",
                         "Content-Type": "application/json",
@@ -233,12 +236,7 @@ class ProveedorMeta(ProveedorWhatsApp):
             async with httpx.AsyncClient(timeout=30.0) as cliente:
                 r = await cliente.post(
                     url,
-                    json={
-                        "messaging_product": "whatsapp",
-                        "to": telefono,
-                        "type": "template",
-                        "template": plantilla,
-                    },
+                    json=self._cuerpo({"to": telefono, "type": "template", "template": plantilla}),
                     headers={
                         "Authorization": f"Bearer {self.access_token}",
                         "Content-Type": "application/json",
