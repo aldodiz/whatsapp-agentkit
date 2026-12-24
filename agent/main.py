@@ -179,8 +179,9 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
         if msg.es_propio or not msg.texto.strip():
             continue
 
-        if modo_prueba.debe_ignorar(msg.telefono):
-            continue  # no se guarda ni se registra nada de quien no esta en la prueba
+        solo_guardar = modo_prueba.debe_ignorar(msg.telefono)
+        if solo_guardar and routing.buscar_ejecutivo_por_telefono(msg.telefono) is not None:
+            continue  # un ejecutivo fuera de la prueba no es un cliente: no se guarda
 
         # La entrega es "al menos una vez": el mismo evento puede llegar dos veces
         evento_id = msg.contexto.get("evento_id") or msg.mensaje_id
@@ -188,11 +189,36 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
             logger.info(f"Evento repetido, se ignora: {evento_id}")
             continue
 
+        if solo_guardar:
+            # Sin numero ni texto en los registros: es de alguien fuera de la prueba
+            logger.info("Modo de prueba: mensaje guardado en el panel sin responder")
+            tareas.add_task(guardar_sin_responder, msg)
+            continue
+
         logger.info(f"Mensaje de {msg.telefono}: {msg.texto}")
         tareas.add_task(procesar_mensaje, msg)
         encolados += 1
 
     return {"status": "ok", "encolados": encolados}
+
+
+async def registrar_y_guardar(msg: MensajeEntrante):
+    """Anota la conversacion y el mensaje del cliente para que se vean en el panel."""
+    await registrar_entrante(msg.telefono, msg.nombre, msg.enviado_en)
+    await guardar_mensaje(
+        msg.telefono, "user", msg.texto, wamid=msg.mensaje_id or None,
+        tipo=msg.tipo, media_id=msg.media_id or None,
+    )
+
+
+async def guardar_sin_responder(msg: MensajeEntrante):
+    """Modo de prueba: el mensaje queda en el panel, sin IA, respuesta ni avisos."""
+    async with _candados[msg.telefono]:
+        try:
+            await registrar_y_guardar(msg)
+        except Exception:  # noqa: BLE001
+            logger.exception("No se pudo guardar un mensaje en modo de prueba")
+            await liberar_evento(msg.contexto.get("evento_id") or msg.mensaje_id)
 
 
 async def procesar_mensaje(msg: MensajeEntrante):
@@ -216,11 +242,7 @@ async def procesar_mensaje(msg: MensajeEntrante):
 
             # Lo que escribe el cliente se guarda siempre: el panel debe mostrarlo
             # aunque la IA este pausada o falle.
-            await registrar_entrante(msg.telefono, msg.nombre, msg.enviado_en)
-            await guardar_mensaje(
-                msg.telefono, "user", msg.texto, wamid=msg.mensaje_id or None,
-                tipo=msg.tipo, media_id=msg.media_id or None,
-            )
+            await registrar_y_guardar(msg)
             if await ia_pausada(msg.telefono):
                 return
 

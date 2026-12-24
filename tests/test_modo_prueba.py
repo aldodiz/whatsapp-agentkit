@@ -33,7 +33,7 @@ def test_activo_no_avisa_de_verdad_a_ejecutivos(monkeypatch):
     assert notify.dry_run()
 
 
-async def test_webhook_solo_encola_al_permitido(monkeypatch):
+async def test_webhook_solo_contesta_al_permitido(monkeypatch):
     class Proveedor:
         async def verificar_firma(self, request):
             return True
@@ -48,5 +48,32 @@ async def test_webhook_solo_encola_al_permitido(monkeypatch):
     monkeypatch.setenv("MODO_PRUEBA", "1")
     monkeypatch.setenv("NUMEROS_PRUEBA", "5599990000")
     tareas = BackgroundTasks()
+
+    async def nuevo(evento_id):
+        return True
+
+    monkeypatch.setattr(main, "marcar_evento_procesado", nuevo)
     assert (await main.webhook_handler(None, tareas))["encolados"] == 1
-    assert tareas.tasks[0].args[0].telefono == "5215599990000"
+    assert [(t.func, t.args[0].telefono) for t in tareas.tasks] == [
+        (main.procesar_mensaje, "5215599990000"),
+        (main.guardar_sin_responder, "5215577770000"),
+    ]
+
+
+async def test_el_de_fuera_se_guarda_sin_ia_ni_envio(monkeypatch):
+    llamadas = []
+
+    async def anotar(*args, **kwargs):
+        llamadas.append(args[:3])
+
+    async def prohibido(*args, **kwargs):
+        raise AssertionError("no debe llamarse a la IA")
+
+    monkeypatch.setattr(main, "registrar_entrante", anotar)
+    monkeypatch.setattr(main, "guardar_mensaje", anotar)
+    monkeypatch.setattr(main, "generar_respuesta", prohibido)
+    monkeypatch.setattr(main, "proveedor", None)  # cualquier envio fallaria
+    msg = MensajeEntrante(telefono="5215577770000", texto="hola", mensaje_id="x", es_propio=False)
+    await main.guardar_sin_responder(msg)
+    assert len(llamadas) == 2
+    assert llamadas[1] == ("5215577770000", "user", "hola")

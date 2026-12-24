@@ -1,9 +1,10 @@
 """
 Modo de prueba para estrenar el webhook en un numero que ya usan clientes reales.
 
-Con MODO_PRUEBA activo, el agente solo atiende a los numeros de NUMEROS_PRUEBA
-(separados por coma) y no manda avisos reales a los ejecutivos. Si la lista esta vacia
-o mal escrita, no le contesta a nadie. Los numeros van en Railway, nunca en el repo.
+Con MODO_PRUEBA activo, el agente solo contesta a los numeros de NUMEROS_PRUEBA
+(separados por coma) y no manda avisos reales a los ejecutivos. Los mensajes de los demas
+se guardan en el panel sin responder. Si la lista esta vacia o mal escrita, no le
+contesta a nadie. Los numeros van en Railway, nunca en el repo.
 """
 
 import os
