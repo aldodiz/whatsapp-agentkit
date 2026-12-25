@@ -114,6 +114,20 @@ class Sesion(Base):
     expira: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class UsoIA(Base):
+    """Tokens gastados en cada llamada a Claude. No guarda texto."""
+
+    __tablename__ = "uso_ia"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telefono: Mapped[str] = mapped_column(String(50), index=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora, index=True)
+    entrada: Mapped[int] = mapped_column(Integer, default=0)
+    salida: Mapped[int] = mapped_column(Integer, default=0)
+    cache_lectura: Mapped[int] = mapped_column(Integer, default=0)
+    cache_escritura: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class EventoProcesado(Base):
     """
     Eventos de webhook que ya se atendieron.

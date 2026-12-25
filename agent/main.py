@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from agent import adjuntos, modo_prueba, routing, tools
+from agent import adjuntos, consumo, modo_prueba, routing, tools
 from agent.brain import generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.contexto import construir_contexto
@@ -251,6 +251,12 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 if await adjuntos.ya_avisado(msg.telefono, respuesta_fija):
                     return  # varias fotos seguidas: un solo aviso
                 respuesta, es_respuesta_real = respuesta_fija, True
+            elif await consumo.limite_alcanzado(msg.telefono):
+                # Tope de gasto: un solo aviso al dia y ninguna llamada a Claude
+                respuesta, es_respuesta_real = consumo.AVISO_LIMITE, False
+                if await adjuntos.ya_avisado(msg.telefono, respuesta, minutos=24 * 60):
+                    return
+                logger.warning("Tope de uso de IA alcanzado: se avisa y no se llama a Claude")
             else:
                 # Se excluye el mensaje actual: brain.py lo agrega al final.
                 historial = await obtener_historial(msg.telefono, excluir_wamid=msg.mensaje_id)

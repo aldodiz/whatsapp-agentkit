@@ -14,6 +14,7 @@ import yaml
 from anthropic import AsyncAnthropic
 from dotenv import load_dotenv
 
+from agent import consumo
 from agent import tools as _tools
 
 load_dotenv()
@@ -33,6 +34,9 @@ NOMBRE_AGENTE_DEFAULT = "Asistente de Crecimiento Plus"
 
 # Tope de vueltas del ciclo de herramientas (modelo pide herramienta -> resultado -> modelo...).
 MAX_ITERACIONES = 5
+
+# Lo que pase de aqui en un mensaje del cliente no se manda al modelo (el panel lo guarda completo).
+MAX_CARACTERES = 1500
 
 # Es un bot de respuestas cortas: con esfuerzo bajo contesta mas rapido y mas barato.
 # Dejalo vacio en el .env para no mandar el parametro.
@@ -162,15 +166,18 @@ async def generar_respuesta(
     if ejecutar_herramienta is None:
         ejecutar_herramienta = _tools.ejecutar_herramienta
 
-    mensajes = [{"role": m["role"], "content": m["content"]} for m in historial]
-    mensajes.append({"role": "user", "content": mensaje})
+    mensajes = [
+        {"role": m["role"], "content": m["content"][:MAX_CARACTERES] if m["role"] == "user" else m["content"]}
+        for m in historial
+    ]
+    mensajes.append({"role": "user", "content": mensaje[:MAX_CARACTERES]})
 
     system_prompt = cargar_system_prompt()
     if contexto_extra:
         system_prompt += "\n\n## Contexto de esta conversacion\n" + contexto_extra
 
     async def _llamar(parametros_extra: dict):
-        return await client.messages.create(
+        resultado = await client.messages.create(
             model=MODELO,
             max_tokens=MAX_TOKENS,
             system=system_prompt,
@@ -178,6 +185,8 @@ async def generar_respuesta(
             tools=_tools.HERRAMIENTAS,
             **parametros_extra,
         )
+        await consumo.registrar(telefono, MODELO, getattr(resultado, "usage", None))
+        return resultado
 
     extras = {"output_config": {"effort": ESFUERZO}} if (_soporta_esfuerzo and ESFUERZO) else {}
     respuesta = None
