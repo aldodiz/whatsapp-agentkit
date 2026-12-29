@@ -189,6 +189,28 @@ async function vistaLeads() {
     : [el("p", { class: "vacio" }, "Todavía no hay leads.")]));
 }
 
+async function descargarRespaldo(boton, error) {
+  boton.disabled = true; error.textContent = "";
+  try {
+    const r = await fetch("/panel/api/respaldo", { method: "POST", headers: { "X-Panel": "1" } });
+    if (!r.ok) throw new Error();
+    const nombre = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+    const url = URL.createObjectURL(await r.blob());
+    const a = el("a", { href: url, download: nombre ? nombre[1] : "respaldo.json" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch { error.textContent = "No se pudo descargar el respaldo. Vuelve a entrar e inténtalo otra vez."; }
+  boton.disabled = false;
+}
+
+function tarjetaRespaldo() {
+  const error = el("p", { class: "error" });
+  return el("div", { class: "tarjeta" }, el("strong", {}, "Respaldo de la base"),
+    el("p", {}, "Contiene datos de clientes: guárdalo solo en una computadora con disco cifrado."),
+    el("button", { type: "button", onclick: (e) => descargarRespaldo(e.currentTarget, error) }, "Descargar respaldo"),
+    error);
+}
+
 async function vistaAccesos(enlace = "", para = "") {
   const pagina = el("div", { class: "pagina" });
   marco(pagina);
@@ -222,7 +244,8 @@ async function vistaAccesos(enlace = "", para = "") {
       u.email === yo.email ? null : el("button", { class: "suave", onclick: () => invitar(u) }, "Nuevo enlace"),
       u.email === yo.email ? null : el("button", { class: "suave", onclick: async () => {
         await api(`/usuarios/${encodeURIComponent(u.email)}`, "PATCH", { activo: !u.activo }); vistaAccesos();
-      } }, u.activo ? "Desactivar" : "Reactivar"))));
+      } }, u.activo ? "Desactivar" : "Reactivar"))),
+    tarjetaRespaldo());
 }
 
 async function iniciar() {

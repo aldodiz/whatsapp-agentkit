@@ -5,6 +5,7 @@ Permisos:
   - ejecutivo: ve los chats de sus leads asignados y los chats que todavia no tienen lead.
 """
 
+import json
 import logging
 import os
 from datetime import timedelta, timezone
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from agent import leads, routing
+from agent import leads, respaldo, routing
 from agent.memory import (
     Conversacion, Lead, Mensaje, Usuario, ahora, async_session, guardar_mensaje, pausar_ia,
 )
@@ -327,6 +328,16 @@ def crear_router(proveedor) -> APIRouter:
             raise HTTPException(404, "Lead no encontrado")
         await leads.marcar_atendido(lead_id)
         return {"ok": True}
+
+    # ── Respaldo (solo administrador) ────────────────────────────────────
+
+    @api.post("/respaldo")
+    async def descargar_respaldo(admin: Usuario = Depends(solo_admin)):
+        contenido = json.dumps(await respaldo.exportar(), ensure_ascii=False)
+        logger.info(f"Panel: {admin.email} descargó un respaldo")
+        nombre = f"respaldo-crecimiento-plus-{ahora():%Y-%m-%d-%H%M}.json"
+        return Response(contenido, media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
     # ── Accesos (solo administrador) ─────────────────────────────────────
 
