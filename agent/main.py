@@ -35,6 +35,7 @@ from agent.memory import (
 from agent.notify import notificar_ejecutivo
 from agent.panel import configurar_panel
 from agent.panel.auth import asegurar_admin
+from agent.registros import proteger_registros
 from agent.providers import obtener_proveedor
 from agent.providers.base import MensajeEntrante
 
@@ -77,6 +78,7 @@ estado_proveedor: dict = {"ok": None, "detalle": "sin verificar"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Prepara la base de datos y chequea el proveedor al arrancar."""
+    proteger_registros()
     await inicializar_db()
     await asegurar_admin()
     await limpiar_eventos_viejos()
@@ -199,7 +201,7 @@ async def webhook_handler(request: Request, tareas: BackgroundTasks):
             tareas.add_task(guardar_sin_responder, msg)
             continue
 
-        logger.info(f"Mensaje de {msg.telefono}: {msg.texto}")
+        logger.info(f"Mensaje de {msg.telefono} (tipo {msg.tipo})")
         tareas.add_task(procesar_mensaje, msg)
         encolados += 1
 
@@ -252,6 +254,9 @@ async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bo
             await notificar_ejecutivo(lead, ejecutivo, proveedor)
     elif not mostrado:
         await responder_fijo(msg, aviso, evento_id)
+    elif privacidad.parece_un_si(msg.texto, msg.tipo):
+        # Intento aceptar con otra palabra: se le contesta siempre, para que no se quede atorado
+        await responder_fijo(msg, privacidad.FALTA_LA_PALABRA, evento_id)
     elif not await adjuntos.ya_avisado(msg.telefono, privacidad.RECORDATORIO, minutos=10):
         await responder_fijo(msg, privacidad.RECORDATORIO, evento_id)
     return False
@@ -325,7 +330,7 @@ async def procesar_mensaje(msg: MensajeEntrante):
 
             # Los avisos tecnicos se muestran en el panel pero no entran al contexto de la IA
             await guardar_mensaje(msg.telefono, "assistant", respuesta, para_ia=es_respuesta_real)
-            logger.info(f"Respuesta enviada a {msg.telefono}: {respuesta}")
+            logger.info(f"Respuesta enviada a {msg.telefono}")
 
         except Exception as e:  # noqa: BLE001
             logger.exception(f"Error procesando el mensaje de {msg.telefono}: {e}")

@@ -30,6 +30,8 @@ CONFIRMA_ASESOR = (
     "(lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00, hora de CDMX)."
 )
 RECORDATORIO = "Para orientarte necesito tu autorización: responde ACEPTO, o escribe ASESOR para que te atienda una persona."
+FALTA_LA_PALABRA = "Para continuar necesito que escribas la palabra ACEPTO. Si prefieres que te atienda una persona, escribe ASESOR."
+_SI = {"si", "ok", "okay", "oki", "va", "vale", "sale", "claro", "dale", "adelante", "acuerdo", "correcto", "bueno", "autorizo", "simon", "perfecto"}
 _ACEPTACIONES = {"acepto", "si acepto"}
 _PIDE_ASESOR = re.compile(r"^asesor$|\b(hablar|atienda|comunicar(me)?)\b.*\b(asesor|persona|ejecutivo)\b")
 
@@ -49,8 +51,21 @@ def es_aceptacion(texto: str) -> bool:
     return normalizar(texto) in _ACEPTACIONES
 
 
+def parece_un_si(texto: str, tipo: str = "text") -> bool:
+    """Un intento de aceptar sin escribir ACEPTO ("si", "ok", un pulgar, "acepto gracias")."""
+    palabras = normalizar(texto).split()
+    if not palabras:
+        return tipo == "text" and any(e in (texto or "") for e in ("👍", "✅", "👌"))
+    if palabras[0] == "no" or len(palabras) > 4:
+        return False
+    return bool(_SI.intersection(palabras)) or any(p.startswith(("acept", "acet")) for p in palabras)
+
+
 def pide_asesor(texto: str) -> bool:
-    return bool(_PIDE_ASESOR.search(normalizar(texto)))
+    t = normalizar(texto)
+    palabras = t.split()
+    corto = "asesor" in palabras and len(palabras) <= 6 and palabras[0] != "no"
+    return corto or bool(_PIDE_ASESOR.search(t))
 
 
 def rechaza_publicidad(texto: str) -> bool:

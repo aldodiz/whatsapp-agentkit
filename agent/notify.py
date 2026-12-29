@@ -97,6 +97,9 @@ def texto_libre(lead: dict) -> str:
 async def notificar_ejecutivo(lead: dict, ejecutivo: dict, proveedor: ProveedorWhatsApp | None) -> bool:
     """Avisa al ejecutivo. Retorna True si el mensaje salio (o si es dry-run)."""
     if dry_run():
+        if os.getenv("ENVIRONMENT") == "production":  # sin datos del cliente en los registros
+            logger.info(f"Aviso simulado del lead #{lead['id']} a {ejecutivo['id']}")
+            return True
         print(f"\n[NOTIFY_DRY_RUN] -> {ejecutivo['nombre']} ({ejecutivo['telefono']}):\n{texto_libre(lead)}\n")
         return True
     if len(ejecutivo.get("telefono", "")) < 10:

@@ -231,7 +231,7 @@ async def generar_respuesta(
             except Exception as e:  # noqa: BLE001
                 logger.exception(f"Fallo la herramienta {bloque.name}: {e}")
                 salida, es_error = {"ok": False, "error": "La herramienta fallo"}, True
-            logger.info(f"Herramienta {bloque.name} -> {salida}")
+            logger.info(f"Herramienta {bloque.name}: {'error' if es_error else 'ejecutada'}")
             resultados.append(
                 {
                     "type": "tool_result",

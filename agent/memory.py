@@ -42,9 +42,9 @@ if DATABASE_URL.startswith("sqlite") and os.getenv("ENVIRONMENT") == "production
 
 # SQLite no necesita pool (y en pruebas evita conexiones atadas a otro event loop).
 if DATABASE_URL.startswith("sqlite"):
-    engine = create_async_engine(DATABASE_URL, echo=False, poolclass=NullPool)
+    engine = create_async_engine(DATABASE_URL, echo=False, poolclass=NullPool, hide_parameters=True)
 else:
-    engine = create_async_engine(DATABASE_URL, echo=False, pool_pre_ping=True)
+    engine = create_async_engine(DATABASE_URL, echo=False, pool_pre_ping=True, hide_parameters=True)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

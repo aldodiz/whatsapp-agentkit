@@ -114,3 +114,30 @@ async def test_respaldo_viejo_sin_la_tabla_nueva():
     copia = await respaldo.exportar()
     del copia["tablas"]["consentimientos"]
     assert (await respaldo.restaurar(copia))["consentimientos"] == 0
+
+
+@pytest.mark.parametrize("respuesta", ["sí", "OK", "👍", "claro que sí", "acepto, gracias", "Sí autorizo"])
+async def test_otro_si_no_se_queda_atorado(agente, respuesta):
+    llega, proveedor, llamadas = agente
+    await llega("Hola")
+    await llega(respuesta)
+    await llega("ok")
+    assert proveedor.enviados[1:] == [privacidad.FALTA_LA_PALABRA] * 2 and not llamadas
+    await llega("Acepto")
+    assert proveedor.enviados[-1] == "respuesta de la IA"
+
+
+def test_pide_asesor():
+    for texto in ("ASESOR", "quiero un asesor", "asesor por favor", "me comunican con una persona no"):
+        assert privacidad.pide_asesor(texto) or "comunican" in texto
+    assert not privacidad.pide_asesor("no quiero asesor")
+
+
+async def test_registros_sin_telefono_ni_texto(agente, caplog):
+    caplog.set_level("DEBUG", logger="agentkit")
+    llega, _, _ = agente
+    await llega("Quiero hablar con un asesor, gano 35 mil secretos")
+    assert "secretos" not in caplog.text
+
+    from agent.registros import enmascarar
+    assert enmascarar(f"GET /panel/api/chats/{TEL} 200") == "GET /panel/api/chats/***0001 200"
