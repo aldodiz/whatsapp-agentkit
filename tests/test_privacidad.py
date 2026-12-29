@@ -18,6 +18,10 @@ class Falso:
         self.enviados.append(texto)
         return True
 
+    async def enviar_botones(self, tel, texto, botones, contexto=None):
+        self.botones = botones
+        return await self.enviar_mensaje(tel, texto, contexto)
+
 
 @pytest.fixture
 def agente(monkeypatch):
@@ -33,10 +37,11 @@ def agente(monkeypatch):
     monkeypatch.setattr(main, "generar_respuesta", ia)
     contador = iter(range(100))
 
-    async def llega(texto, tipo="text", tel=TEL):
+    async def llega(texto, tipo="text", tel=TEL, boton=""):
         i = next(contador)
         await main.procesar_mensaje(MensajeEntrante(telefono=tel, texto=texto, mensaje_id=f"w{i}-{tel}",
-                                                    es_propio=False, tipo=tipo))
+                                                    es_propio=False, tipo=tipo,
+                                                    contexto={"boton": boton}))
 
     return llega, proveedor, llamadas
 
@@ -141,3 +146,56 @@ async def test_registros_sin_telefono_ni_texto(agente, caplog):
 
     from agent.registros import enmascarar
     assert enmascarar(f"GET /panel/api/chats/{TEL} 200") == "GET /panel/api/chats/***0001 200"
+
+
+async def test_boton_acepto(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Hola")
+    assert [i for i, _ in proveedor.botones] == ["acepto", "asesor"]
+    assert all(len(t) <= 20 for _, t in proveedor.botones)
+    await llega("Acepto", tipo="interactive", boton="acepto")
+    async with memory.async_session() as s:
+        c = await s.get(memory.Consentimiento, TEL)
+    assert c.aceptado_en and c.version_aviso.endswith("boton") and len(llamadas) == 1
+
+
+async def test_boton_asesor_despues_de_aceptar(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Hola")
+    await llega("Acepto", tipo="interactive", boton="acepto")
+    await llega("Hablar con asesor", tipo="interactive", boton="asesor")
+    assert proveedor.enviados[-1] == privacidad.CONFIRMA_ASESOR and len(llamadas) == 1
+    assert await memory.ia_pausada(TEL)
+
+
+@pytest.mark.parametrize("estado", [200, 400])
+async def test_meta_botones(monkeypatch, estado):
+    import httpx
+    from agent.providers.meta import ProveedorMeta
+
+    enviados = []
+
+    async def post(self, url, json=None, headers=None):
+        enviados.append(json)
+        return httpx.Response(estado if json["type"] == "interactive" else 200, json={})
+
+    monkeypatch.setenv("META_ACCESS_TOKEN", "x")
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "1")
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    assert await ProveedorMeta().enviar_botones(TEL, "texto", privacidad.BOTONES)
+    assert [e["type"] for e in enviados] == ["interactive"] + (["text"] if estado == 400 else [])
+    assert enviados[0]["interactive"]["action"]["buttons"][0]["reply"] == {"id": "acepto", "title": "Acepto"}
+
+
+async def test_meta_lee_el_boton_pulsado(monkeypatch):
+    from agent.providers.meta import ProveedorMeta
+
+    class Peticion:
+        async def json(self):
+            return {"entry": [{"changes": [{"value": {"messages": [{
+                "from": TEL, "id": "w1", "type": "interactive", "timestamp": "1798500000",
+                "interactive": {"type": "button_reply", "button_reply": {"id": "acepto", "title": "Acepto"}},
+            }]}}]}]}
+
+    msg = (await ProveedorMeta().parsear_webhook(Peticion()))[0]
+    assert (msg.texto, msg.tipo, msg.contexto["boton"]) == ("Acepto", "interactive", "acepto")

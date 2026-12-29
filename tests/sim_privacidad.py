@@ -20,12 +20,15 @@ from sqlalchemy import select  # noqa: E402
 from agent import main, memory  # noqa: E402
 from agent.providers.base import MensajeEntrante  # noqa: E402
 
+# Conversacion completa: se contesta hasta que el agente registra la solicitud
 CASOS = {
-    "si_ok_acepto": ["Hola, quiero un crédito hipotecario", "sí", "ok", "ACEPTO", "Jorge",
-                     "Quiero comprar una casa de 2 millones en Querétaro", "Gano 60 mil al mes y tengo 300 mil de enganche"],
-    "acepto_directo": ["Buenas, necesito un préstamo para mi negocio", "Acepto", "María"],
-    "asesor": ["Hola", "quiero un asesor", "¿sigues ahí?"],
-    "no_publicidad": ["Hola", "NO PUBLICIDAD", "ACEPTO", "Luis", "no publicidad", "quiero un seguro de auto"],
+    "lead_completo_con_boton": [
+        "Hola, quiero un crédito hipotecario", "[Acepto]", "Me llamo Jorge Prueba",
+        "Quiero comprar una casa de 2 millones en Querétaro, ya la tengo elegida", "Tengo 300 mil de enganche",
+        "Gano 60 mil al mes por nómina, 5 años en mi trabajo", "Tengo 35 años, sin deudas y buen historial en buró",
+        "Quiero comprar en 2 meses", "Sí, soy derechohabiente de Infonavit", "Por las tardes me pueden contactar",
+        "Sí, todo correcto, regístrame por favor", "Sí, adelante",
+    ],
 }
 
 
@@ -34,6 +37,10 @@ class Falso:
 
     async def enviar_mensaje(self, tel, texto, contexto=None):
         self.enviados.append(texto)
+        return True
+
+    async def enviar_botones(self, tel, texto, botones, contexto=None):
+        self.enviados.append(f"{texto} [botones: {', '.join(t for _, t in botones)}]")
         return True
 
 
@@ -45,9 +52,23 @@ async def correr():
         print(f"== {nombre}")
         for i, texto in enumerate(turnos):
             antes = len(Falso.enviados)
-            await main.procesar_mensaje(MensajeEntrante(telefono=tel, texto=texto, mensaje_id=f"{n}-{i}", es_propio=False))
-            nuevas = [("[AVISO]" if "¿Autorizas" in r else r) for r in Falso.enviados[antes:]]
+            boton = texto == "[Acepto]"
+            await main.procesar_mensaje(MensajeEntrante(
+                telefono=tel, texto="Acepto" if boton else texto, mensaje_id=f"{n}-{i}", es_propio=False,
+                tipo="interactive" if boton else "text", contexto={"boton": "acepto" if boton else ""},
+            ))
+            nuevas = [("[AVISO con botones]" if "¿Autorizas" in r else r) for r in Falso.enviados[antes:]]
             print(f"P: {texto}\nR: {' | '.join(nuevas) or '(sin respuesta)'}")
+            async with memory.async_session() as s:
+                registrado = (await s.scalars(select(memory.Lead).where(memory.Lead.telefono_cliente == tel))).first()
+            if registrado:
+                print(f"-- LEAD producto={registrado.producto} temp={registrado.temperatura} "
+                      f"ejecutivo={registrado.ejecutivo_id} datos={registrado.datos}\n-- resumen={registrado.resumen}")
+                if i + 1 < len(turnos):
+                    await main.procesar_mensaje(MensajeEntrante(
+                        telefono=tel, texto="Gracias, ¿cuándo me contactan?", mensaje_id=f"{n}-fin", es_propio=False))
+                    print(f"P: Gracias, ¿cuándo me contactan?\nR: {Falso.enviados[-1]}")
+                break
         async with memory.async_session() as s:
             c = await s.get(memory.Consentimiento, tel)
             leads = (await s.scalars(select(memory.Lead).where(memory.Lead.telefono_cliente == tel))).all()

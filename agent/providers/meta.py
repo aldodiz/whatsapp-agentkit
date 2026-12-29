@@ -133,6 +133,7 @@ class ProveedorMeta(ProveedorWhatsApp):
                     if tipo in ("reaction", "system"):
                         continue
                     texto, media_id = _contenido(msg, tipo)
+                    pulsado = (msg.get("interactive") or {}).get("button_reply") or {}
                     try:
                         enviado_en = datetime.fromtimestamp(int(msg["timestamp"]), timezone.utc)
                     except (KeyError, ValueError, TypeError, OverflowError, OSError):
@@ -144,7 +145,7 @@ class ProveedorMeta(ProveedorWhatsApp):
                             mensaje_id=msg.get("id", ""),
                             # Meta solo entrega mensajes entrantes por este canal
                             es_propio=False,
-                            contexto={"evento_id": msg.get("id", "")},
+                            contexto={"evento_id": msg.get("id", ""), "boton": pulsado.get("id", "")},
                             tipo=tipo,
                             media_id=media_id,
                             nombre=nombres.get(msg.get("from"), ""),
@@ -213,6 +214,34 @@ class ProveedorMeta(ProveedorWhatsApp):
 
         logger.error(f"Meta rechazo el envio [{r.status_code}]: {r.text[:500]}")
         return False
+
+    async def enviar_botones(
+        self, telefono: str, mensaje: str, botones: list[tuple[str, str]], contexto: dict | None = None
+    ) -> bool:
+        """Mensaje interactivo (max. 3 botones, titulos de 20). Si Meta lo rechaza, sale como texto."""
+        if not self.access_token or not self.phone_number_id:
+            logger.error("No se puede enviar: faltan META_ACCESS_TOKEN o META_PHONE_NUMBER_ID")
+            return False
+        interactivo = {
+            "type": "button",
+            "body": {"text": mensaje},
+            "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": t}} for i, t in botones]},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as cliente:
+                r = await cliente.post(
+                    f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages",
+                    json=self._cuerpo({"to": telefono, "type": "interactive", "interactive": interactivo}),
+                    headers={"Authorization": f"Bearer {self.access_token}", "Content-Type": "application/json"},
+                )
+        except httpx.HTTPError as e:
+            # Sin reintento: no se sabe si Meta llego a recibirlo
+            logger.error(f"Error de red hablando con Meta: {e}")
+            return False
+        if r.status_code == 200:
+            return True
+        logger.error(f"Meta rechazo los botones [{r.status_code}], se manda como texto: {r.text[:500]}")
+        return await self.enviar_mensaje(telefono, mensaje, contexto)
 
     async def enviar_plantilla(
         self, telefono: str, nombre: str, idioma: str, parametros: list[str]

@@ -227,13 +227,28 @@ async def guardar_sin_responder(msg: MensajeEntrante):
             await liberar_evento(msg.contexto.get("evento_id") or msg.mensaje_id)
 
 
-async def responder_fijo(msg: MensajeEntrante, texto: str, evento_id: str, para_ia: bool = True) -> bool:
+async def responder_fijo(
+    msg: MensajeEntrante, texto: str, evento_id: str, para_ia: bool = True, botones: list | None = None
+) -> bool:
     """Manda un texto del sistema (no de la IA) y lo deja en el panel."""
-    if not await proveedor.enviar_mensaje(msg.telefono, texto, msg.contexto):
+    if botones:
+        enviado = await proveedor.enviar_botones(msg.telefono, texto, botones, msg.contexto)
+    else:
+        enviado = await proveedor.enviar_mensaje(msg.telefono, texto, msg.contexto)
+    if not enviado:
         await liberar_evento(evento_id)
         return False
     await guardar_mensaje(msg.telefono, "assistant", texto, para_ia=para_ia)
     return True
+
+
+async def pasar_a_persona(msg: MensajeEntrante, evento_id: str):
+    """ASESOR: solicitud sin datos financieros, aviso al ejecutivo e IA en pausa."""
+    lead, ejecutivo = await privacidad.pasar_a_asesor(msg.telefono, msg.nombre)
+    if await responder_fijo(msg, privacidad.CONFIRMA_ASESOR, evento_id):
+        await pausar_ia(msg.telefono, True)
+    if ejecutivo is not None:
+        await notificar_ejecutivo(lead, ejecutivo, proveedor)
 
 
 async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bool:
@@ -244,21 +259,20 @@ async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bo
         return False
     mostrado = await privacidad.aviso_enviado(msg.telefono, aviso)
     if mostrado and privacidad.es_aceptacion(msg.texto):
+        if msg.contexto.get("boton") == "acepto":
+            version = f"{version} boton"
         await privacidad.registrar_aceptacion(msg.telefono, version)
         return True
+    botones = privacidad.BOTONES
     if privacidad.pide_asesor(msg.texto):
-        lead, ejecutivo = await privacidad.pasar_a_asesor(msg.telefono, msg.nombre)
-        if await responder_fijo(msg, privacidad.CONFIRMA_ASESOR, evento_id):
-            await pausar_ia(msg.telefono, True)
-        if ejecutivo is not None:
-            await notificar_ejecutivo(lead, ejecutivo, proveedor)
+        await pasar_a_persona(msg, evento_id)
     elif not mostrado:
-        await responder_fijo(msg, aviso, evento_id)
+        await responder_fijo(msg, aviso, evento_id, botones=botones)
     elif privacidad.parece_un_si(msg.texto, msg.tipo):
         # Intento aceptar con otra palabra: se le contesta siempre, para que no se quede atorado
-        await responder_fijo(msg, privacidad.FALTA_LA_PALABRA, evento_id)
+        await responder_fijo(msg, privacidad.FALTA_LA_PALABRA, evento_id, botones=botones)
     elif not await adjuntos.ya_avisado(msg.telefono, privacidad.RECORDATORIO, minutos=10):
-        await responder_fijo(msg, privacidad.RECORDATORIO, evento_id)
+        await responder_fijo(msg, privacidad.RECORDATORIO, evento_id, botones=botones)
     return False
 
 
@@ -291,6 +305,11 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 return
             if privacidad.solo_rechaza_publicidad(msg.texto):
                 await responder_fijo(msg, privacidad.CONFIRMA_NO_PUBLICIDAD, evento_id)
+                return
+
+            # El boton "Hablar con asesor" vale tambien despues de haber aceptado
+            if msg.contexto.get("boton") == "asesor":
+                await pasar_a_persona(msg, evento_id)
                 return
 
             if privacidad.pide_consentimiento() and not await privacidad.ha_aceptado(msg.telefono):

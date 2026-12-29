@@ -29,8 +29,9 @@ CONFIRMA_ASESOR = (
     "Listo, un asesor te responderá en este mismo chat en horario hábil "
     "(lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00, hora de CDMX)."
 )
-RECORDATORIO = "Para orientarte necesito tu autorización: responde ACEPTO, o escribe ASESOR para que te atienda una persona."
-FALTA_LA_PALABRA = "Para continuar necesito que escribas la palabra ACEPTO. Si prefieres que te atienda una persona, escribe ASESOR."
+BOTONES = [("acepto", "Acepto"), ("asesor", "Hablar con asesor")]  # titulos: max. 20 caracteres
+RECORDATORIO = "Para orientarte necesito tu autorización: toca *Acepto*, o *Hablar con asesor* si prefieres una persona. También puedes escribir ACEPTO o ASESOR."
+FALTA_LA_PALABRA = "Para continuar, toca el botón *Acepto* o escribe la palabra ACEPTO. Si prefieres que te atienda una persona, toca *Hablar con asesor*."
 _SI = {"si", "ok", "okay", "oki", "va", "vale", "sale", "claro", "dale", "adelante", "acuerdo", "correcto", "bueno", "autorizo", "simon", "perfecto"}
 _ACEPTACIONES = {"acepto", "si acepto"}
 _PIDE_ASESOR = re.compile(r"^asesor$|\b(hablar|atienda|comunicar(me)?)\b.*\b(asesor|persona|ejecutivo)\b")

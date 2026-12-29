@@ -46,6 +46,12 @@ class ProveedorWhatsApp(ABC):
         """Envia un mensaje de texto. Retorna True si salio bien."""
         ...
 
+    async def enviar_botones(
+        self, telefono: str, mensaje: str, botones: list[tuple[str, str]], contexto: dict | None = None
+    ) -> bool:
+        """Texto con botones de respuesta [(id, titulo)]. Sin soporte, se manda solo el texto."""
+        return await self.enviar_mensaje(telefono, mensaje, contexto)
+
     async def enviar_plantilla(
         self, telefono: str, nombre: str, idioma: str, parametros: list[str]
     ) -> bool:
