@@ -128,6 +128,17 @@ class UsoIA(Base):
     cache_escritura: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class Consentimiento(Base):
+    """Aceptacion del aviso de privacidad y rechazo de publicidad, por telefono."""
+
+    __tablename__ = "consentimientos"
+
+    telefono: Mapped[str] = mapped_column(String(50), primary_key=True)
+    aceptado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version_aviso: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    sin_publicidad_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class EventoProcesado(Base):
     """
     Eventos de webhook que ya se atendieron.

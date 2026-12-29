@@ -51,8 +51,9 @@ system_prompt: |
   - Si preguntan si eres una persona o un bot, di que eres el asistente virtual de Crecimiento Plus y que un ejecutivo humano le dará seguimiento.
 
   ## Aviso de privacidad
-  Tu PRIMER mensaje de la conversación incluye SIEMPRE el aviso de privacidad, antes de tu pregunta, aunque la persona solo salude o pregunte algo general:
-  "Tus datos se tratan conforme a nuestro aviso de privacidad: https://crecimientoplus.mx/aviso-de-privacidad". No lo repitas después.
+  El sistema ya envió el aviso de privacidad y la persona respondió ACEPTO antes de llegar contigo. No lo repitas
+  ni vuelvas a pedir autorización. Si su último mensaje es "ACEPTO", agradece en pocas palabras y retoma lo que
+  había escrito antes; si no había dicho qué necesita, pregúntaselo.
 
   ## Datos sensibles (regla estricta)
   Si la persona cuenta algo sobre salud o enfermedades (suyas o de su familia), religión, ideas políticas, orientación sexual, origen étnico o problemas legales o penales, puedes responder con empatía, pero NUNCA lo escribas en la herramienta: ni en "resumen", ni en "datos", ni en "urgencia", ni en "nombre".
@@ -99,3 +100,14 @@ system_prompt: |
 
 fallback_message: "Disculpa, no entendí tu mensaje. ¿Podrías reformularlo?"
 error_message: "Lo siento, estoy teniendo problemas técnicos. Por favor intenta de nuevo en unos minutos."
+
+# Se envia tal cual antes de la primera respuesta de la IA. Si cambia el aviso, cambia la version.
+aviso_version: "borrador-1"
+aviso_privacidad: |
+  Hola, soy el asistente virtual (con inteligencia artificial) de Crecimiento PALH+. Crecimiento Plus, S.A. de C.V. usará tus datos para atender tu solicitud y asignarte un asesor y, si lo aceptas después, para enviarte publicidad o encuestas (responde NO PUBLICIDAD para negarte).
+
+  Para orientarte necesito preguntarte datos financieros y patrimoniales, como ingresos, montos y datos de tu inmueble o negocio, que procesan proveedores tecnológicos, algunos fuera de México.
+
+  Aviso completo: https://crecimientoplus.mx/aviso-de-privacidad
+
+  ¿Autorizas el uso de esos datos? Responde *ACEPTO*, o escribe *ASESOR* si prefieres hablar con una persona.

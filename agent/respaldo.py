@@ -15,11 +15,13 @@ from datetime import datetime
 from sqlalchemy import DateTime, func, insert, select, text
 
 from agent.memory import (
-    Conversacion, EstadoReparto, Lead, Mensaje, UsoIA, Usuario, ahora, engine, inicializar_db,
+    Consentimiento, Conversacion, EstadoReparto, Lead, Mensaje, UsoIA, Usuario, ahora, engine, inicializar_db,
 )
 
 FORMATO = 1
-TABLAS = [m.__table__ for m in (Mensaje, Conversacion, Lead, Usuario, EstadoReparto, UsoIA)]
+TABLAS = [m.__table__ for m in (Mensaje, Conversacion, Lead, Usuario, EstadoReparto, UsoIA, Consentimiento)]
+# Tablas agregadas despues del primer respaldo: pueden faltar en un archivo viejo
+OPCIONALES = {"consentimientos"}
 # Sirven para entrar al panel: no deben viajar en un archivo
 SECRETAS = {"panel_usuarios": {"clave_hash", "invitacion_hash", "invitacion_expira", "llave_admin_usada"}}
 # Si alguna de estas ya tiene filas, la base no es nueva y no se restaura encima
@@ -62,7 +64,7 @@ async def restaurar(datos: dict) -> dict[str, int]:
     """Carga el archivo en una base nueva. Todo o nada. Retorna filas cargadas por tabla."""
     if not isinstance(datos, dict) or datos.get("formato") != FORMATO:
         raise ErrorRespaldo("El archivo no es un respaldo de este panel")
-    faltan = [t.name for t in TABLAS if t.name not in datos.get("tablas", {})]
+    faltan = [t.name for t in TABLAS if t.name not in OPCIONALES and t.name not in datos.get("tablas", {})]
     if faltan:
         raise ErrorRespaldo(f"El archivo esta incompleto, faltan: {', '.join(faltan)}")
 
@@ -76,7 +78,7 @@ async def restaurar(datos: dict) -> dict[str, int]:
             llave = list(tabla.primary_key.columns)[0]
             # Si el agente ya arranco contra la base nueva puede existir el admin: se respeta
             existentes = set((await conn.execute(select(llave))).scalars())
-            filas = [_fila(tabla, f) for f in datos["tablas"][tabla.name]]
+            filas = [_fila(tabla, f) for f in datos["tablas"].get(tabla.name, [])]
             filas = [f for f in filas if f[llave.name] not in existentes]
             if filas:
                 await conn.execute(insert(tabla), filas)

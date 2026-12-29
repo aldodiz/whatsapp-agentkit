@@ -81,6 +81,12 @@ def cargar_system_prompt() -> str:
     return prompt.replace("{{NOMBRE_AGENTE}}", nombre_agente())
 
 
+def aviso_privacidad() -> tuple[str, str]:
+    """(texto del aviso simplificado, version) de config/prompts.yaml."""
+    config = cargar_config_prompts()
+    return (config.get("aviso_privacidad") or "").strip(), str(config.get("aviso_version") or "")
+
+
 def obtener_mensaje_error() -> str:
     """Que decirle al cliente cuando algo falla de nuestro lado."""
     return cargar_config_prompts().get(

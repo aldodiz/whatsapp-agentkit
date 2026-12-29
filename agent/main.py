@@ -16,8 +16,8 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from agent import adjuntos, consumo, modo_prueba, routing, tools
-from agent.brain import generar_respuesta, obtener_mensaje_error
+from agent import adjuntos, consumo, modo_prueba, privacidad, routing, tools
+from agent.brain import aviso_privacidad, generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.contexto import construir_contexto
 from agent.reasignacion import bucle_reasignacion
@@ -29,8 +29,10 @@ from agent.memory import (
     limpiar_eventos_viejos,
     marcar_evento_procesado,
     obtener_historial,
+    pausar_ia,
     registrar_entrante,
 )
+from agent.notify import notificar_ejecutivo
 from agent.panel import configurar_panel
 from agent.panel.auth import asegurar_admin
 from agent.providers import obtener_proveedor
@@ -97,9 +99,11 @@ async def lifespan(app: FastAPI):
 
     tools.configurar_proveedor(proveedor)
     tarea_reasignacion = asyncio.create_task(bucle_reasignacion(proveedor))
+    tarea_borrado = asyncio.create_task(privacidad.bucle_borrado())
 
     yield
 
+    tarea_borrado.cancel()
     tarea_reasignacion.cancel()
     try:
         await tarea_reasignacion
@@ -221,6 +225,38 @@ async def guardar_sin_responder(msg: MensajeEntrante):
             await liberar_evento(msg.contexto.get("evento_id") or msg.mensaje_id)
 
 
+async def responder_fijo(msg: MensajeEntrante, texto: str, evento_id: str, para_ia: bool = True) -> bool:
+    """Manda un texto del sistema (no de la IA) y lo deja en el panel."""
+    if not await proveedor.enviar_mensaje(msg.telefono, texto, msg.contexto):
+        await liberar_evento(evento_id)
+        return False
+    await guardar_mensaje(msg.telefono, "assistant", texto, para_ia=para_ia)
+    return True
+
+
+async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bool:
+    """Antes del "ACEPTO" la IA no interviene. Retorna True si ya acepto y puede seguir."""
+    aviso, version = aviso_privacidad()
+    if not aviso:
+        logger.error("Falta aviso_privacidad en config/prompts.yaml: no se llama a la IA")
+        return False
+    mostrado = await privacidad.aviso_enviado(msg.telefono, aviso)
+    if mostrado and privacidad.es_aceptacion(msg.texto):
+        await privacidad.registrar_aceptacion(msg.telefono, version)
+        return True
+    if privacidad.pide_asesor(msg.texto):
+        lead, ejecutivo = await privacidad.pasar_a_asesor(msg.telefono, msg.nombre)
+        if await responder_fijo(msg, privacidad.CONFIRMA_ASESOR, evento_id):
+            await pausar_ia(msg.telefono, True)
+        if ejecutivo is not None:
+            await notificar_ejecutivo(lead, ejecutivo, proveedor)
+    elif not mostrado:
+        await responder_fijo(msg, aviso, evento_id)
+    elif not await adjuntos.ya_avisado(msg.telefono, privacidad.RECORDATORIO, minutos=10):
+        await responder_fijo(msg, privacidad.RECORDATORIO, evento_id)
+    return False
+
+
 async def procesar_mensaje(msg: MensajeEntrante):
     """
     Genera la respuesta y la manda de vuelta. Corre fuera del ciclo del webhook.
@@ -243,8 +279,18 @@ async def procesar_mensaje(msg: MensajeEntrante):
             # Lo que escribe el cliente se guarda siempre: el panel debe mostrarlo
             # aunque la IA este pausada o falle.
             await registrar_y_guardar(msg)
+            # La negativa se registra aunque una persona tenga el chat
+            if privacidad.rechaza_publicidad(msg.texto):
+                await privacidad.registrar_no_publicidad(msg.telefono)
             if await ia_pausada(msg.telefono):
                 return
+            if privacidad.solo_rechaza_publicidad(msg.texto):
+                await responder_fijo(msg, privacidad.CONFIRMA_NO_PUBLICIDAD, evento_id)
+                return
+
+            if privacidad.pide_consentimiento() and not await privacidad.ha_aceptado(msg.telefono):
+                if not await atender_sin_consentimiento(msg, evento_id):
+                    return
 
             respuesta_fija = adjuntos.respuesta_para(msg.tipo)
             if respuesta_fija:

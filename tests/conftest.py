@@ -12,6 +12,7 @@ _DIR = tempfile.mkdtemp(prefix="agentkit-tests-")
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_DIR}/test.db"
 os.environ["EJECUTIVOS_PATH"] = os.path.join(_DIR, "ejecutivos.yaml")
 os.environ["NOTIFY_DRY_RUN"] = "1"
+os.environ["PEDIR_CONSENTIMIENTO"] = "0"  # test_privacidad.py lo enciende
 os.environ["ANTHROPIC_API_KEY"] = "test-key"
 os.environ.pop("AGENT_NAME", None)
 

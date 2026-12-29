@@ -28,6 +28,7 @@ NOMBRES_PRODUCTO = {
     "pyme": "Crédito Empresarial (PyME)",
     "liquidez": "Crédito de Liquidez",
     "portafolio360": "Portafolio 360",
+    "asesor": "Atención directa",
 }
 
 

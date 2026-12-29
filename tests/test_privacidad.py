@@ -1,0 +1,116 @@
+# Consentimiento, ASESOR, NO PUBLICIDAD y borrado a 12 meses
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select, update
+
+from agent import main, memory, privacidad, respaldo
+from agent.providers.base import MensajeEntrante
+
+TEL = "5215500000001"
+
+
+class Falso:
+    def __init__(self):
+        self.enviados = []
+
+    async def enviar_mensaje(self, tel, texto, contexto=None):
+        self.enviados.append(texto)
+        return True
+
+
+@pytest.fixture
+def agente(monkeypatch):
+    monkeypatch.setenv("PEDIR_CONSENTIMIENTO", "1")
+    monkeypatch.setenv("MODO_PRUEBA", "0")
+    proveedor, llamadas = Falso(), []
+
+    async def ia(texto, historial, **kw):
+        llamadas.append((texto, historial))
+        return "respuesta de la IA", True
+
+    monkeypatch.setattr(main, "proveedor", proveedor)
+    monkeypatch.setattr(main, "generar_respuesta", ia)
+    contador = iter(range(100))
+
+    async def llega(texto, tipo="text", tel=TEL):
+        i = next(contador)
+        await main.procesar_mensaje(MensajeEntrante(telefono=tel, texto=texto, mensaje_id=f"w{i}-{tel}",
+                                                    es_propio=False, tipo=tipo))
+
+    return llega, proveedor, llamadas
+
+
+async def test_sin_acepto_la_ia_no_interviene(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Hola, quiero un crédito de 2 millones")
+    assert "¿Autorizas" in proveedor.enviados[-1] and "ACEPTO" in proveedor.enviados[-1]
+    await llega("gano 30 mil")
+    await llega("y tengo enganche")  # el recordatorio no se repite en cada mensaje
+    await llega("no acepto")
+    assert proveedor.enviados[1:] == [privacidad.RECORDATORIO]
+    assert not llamadas and not await privacidad.ha_aceptado(TEL)
+
+
+async def test_acepto_despues_del_recordatorio(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Hola")
+    await llega("¿qué es esto?")
+    await llega("Sí, acepto ✅")
+    assert await privacidad.ha_aceptado(TEL)
+    assert proveedor.enviados[-1] == "respuesta de la IA"
+    assert [m["content"] for m in llamadas[0][1]][0] == "Hola"  # la IA ve lo anterior
+    await llega("comprar casa")
+    assert len(llamadas) == 2
+
+
+async def test_acepto_sin_haber_visto_el_aviso_no_cuenta(agente):
+    llega, proveedor, llamadas = agente
+    await llega("ACEPTO")
+    assert not llamadas and not await privacidad.ha_aceptado(TEL)
+
+
+async def test_asesor_sin_datos_financieros(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Quiero hablar con un asesor")
+    assert proveedor.enviados == [privacidad.CONFIRMA_ASESOR] and not llamadas
+    async with memory.async_session() as s:
+        lead = (await s.scalars(select(memory.Lead))).one()
+    assert (lead.producto, lead.datos, lead.ejecutivo_id) == ("asesor", {}, "ana")
+    assert await memory.ia_pausada(TEL)
+
+
+async def test_no_publicidad(agente):
+    llega, proveedor, llamadas = agente
+    await llega("NO PUBLICIDAD")
+    assert proveedor.enviados == [privacidad.CONFIRMA_NO_PUBLICIDAD] and not llamadas
+    await memory.pausar_ia(TEL + "9", True)
+    await llega("no publicidad", tel=TEL + "9")  # con una persona en el chat tambien se registra
+    async with memory.async_session() as s:
+        filas = (await s.scalars(select(memory.Consentimiento))).all()
+    assert len(filas) == 2 and all(f.sin_publicidad_en for f in filas)
+
+
+async def test_borra_a_los_12_meses(agente, monkeypatch):
+    llega, _, _ = agente
+    await llega("Quiero hablar con un asesor")
+    await llega("NO PUBLICIDAD", tel="5215500000002")
+    await llega("Hola", tel="5215500000003")
+    async with memory.async_session() as s:
+        await s.execute(update(memory.Conversacion).where(memory.Conversacion.telefono != "5215500000003")
+                        .values(actualizado_en=memory.ahora() - timedelta(days=366)))
+        await s.commit()
+    monkeypatch.setenv("RETENCION_MESES", "0")
+    assert await privacidad.borrar_vencidos() == 0
+    monkeypatch.delenv("RETENCION_MESES")
+    assert await privacidad.borrar_vencidos() == 2
+    t = (await respaldo.exportar())["tablas"]
+    assert [c["telefono"] for c in t["conversaciones"]] == ["5215500000003"]
+    assert {m["telefono"] for m in t["mensajes"]} == {"5215500000003"} and not t["leads"]
+    assert [c["telefono"] for c in t["consentimientos"]] == ["5215500000002"]  # lista de exclusion
+
+
+async def test_respaldo_viejo_sin_la_tabla_nueva():
+    copia = await respaldo.exportar()
+    del copia["tablas"]["consentimientos"]
+    assert (await respaldo.restaurar(copia))["consentimientos"] == 0

@@ -1,0 +1,157 @@
+# agent/privacidad.py — Consentimiento, "NO PUBLICIDAD" y borrado por antiguedad
+"""
+Lo que promete el aviso de privacidad, hecho en codigo (no depende de la IA):
+  - antes de que la IA pregunte nada, se envia el aviso y se espera "ACEPTO";
+  - "ASESOR" pasa el chat a una persona sin pedir datos financieros;
+  - "NO PUBLICIDAD" queda registrado (lista de exclusion);
+  - conversaciones y solicitudes se borran a los 12 meses del ultimo contacto.
+"""
+
+import asyncio
+import logging
+import os
+import re
+import unicodedata
+from datetime import timedelta
+
+from sqlalchemy import delete, select
+
+from agent import routing
+from agent.memory import (
+    Consentimiento, Conversacion, Lead, Mensaje, UsoIA, ahora, async_session,
+)
+
+logger = logging.getLogger("agentkit")
+
+MESES_POR_DEFECTO = 12
+CONFIRMA_NO_PUBLICIDAD = "Listo, registré que no quieres recibir publicidad ni encuestas."
+CONFIRMA_ASESOR = (
+    "Listo, un asesor te responderá en este mismo chat en horario hábil "
+    "(lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00, hora de CDMX)."
+)
+RECORDATORIO = "Para orientarte necesito tu autorización: responde ACEPTO, o escribe ASESOR para que te atienda una persona."
+_ACEPTACIONES = {"acepto", "si acepto"}
+_PIDE_ASESOR = re.compile(r"^asesor$|\b(hablar|atienda|comunicar(me)?)\b.*\b(asesor|persona|ejecutivo)\b")
+
+
+def pide_consentimiento() -> bool:
+    return os.getenv("PEDIR_CONSENTIMIENTO", "1").strip().lower() not in ("0", "false", "no")
+
+
+def normalizar(texto: str) -> str:
+    """Minusculas, sin acentos, signos ni emojis."""
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", t).split())
+
+
+def es_aceptacion(texto: str) -> bool:
+    return normalizar(texto) in _ACEPTACIONES
+
+
+def pide_asesor(texto: str) -> bool:
+    return bool(_PIDE_ASESOR.search(normalizar(texto)))
+
+
+def rechaza_publicidad(texto: str) -> bool:
+    return "no publicidad" in normalizar(texto)
+
+
+def solo_rechaza_publicidad(texto: str) -> bool:
+    return normalizar(texto) == "no publicidad"
+
+
+async def ha_aceptado(telefono: str) -> bool:
+    async with async_session() as session:
+        c = await session.get(Consentimiento, telefono)
+        return bool(c and c.aceptado_en)
+
+
+async def aviso_enviado(telefono: str, aviso: str) -> bool:
+    async with async_session() as session:
+        return bool(await session.scalar(select(Mensaje.id).where(
+            Mensaje.telefono == telefono, Mensaje.role == "assistant", Mensaje.content == aviso).limit(1)))
+
+
+async def _anotar(telefono: str, **campos):
+    async with async_session() as session:
+        c = await session.get(Consentimiento, telefono)
+        if c is None:
+            c = Consentimiento(telefono=telefono)
+            session.add(c)
+        for clave, valor in campos.items():
+            if getattr(c, clave) is None:  # vale la primera fecha
+                setattr(c, clave, valor)
+        await session.commit()
+
+
+async def registrar_aceptacion(telefono: str, version: str):
+    await _anotar(telefono, aceptado_en=ahora(), version_aviso=version)
+
+
+async def registrar_no_publicidad(telefono: str):
+    await _anotar(telefono, sin_publicidad_en=ahora())
+
+
+async def pasar_a_asesor(telefono: str, nombre: str = "") -> tuple[dict | None, dict | None]:
+    """Crea una solicitud sin datos financieros. Retorna (lead, ejecutivo), o (None, None) si ya habia."""
+    from agent.leads import lead_a_dict, leads_recientes
+
+    if await leads_recientes(telefono):
+        return None, None
+    ejecutivos = routing.cargar_ejecutivos()
+    ejecutivo = await routing.asignar_ejecutivo("asesor", ejecutivos=ejecutivos)
+    async with async_session() as session:
+        lead = Lead(
+            telefono_cliente=telefono, producto="asesor", nombre=(nombre or "")[:200], datos={},
+            temperatura="tibio", resumen="Pidió que lo atienda una persona. No ha autorizado datos financieros.",
+            ejecutivo_id=ejecutivo["id"] if ejecutivo else None,
+            estado="asignado" if ejecutivo else "pendiente",
+        )
+        session.add(lead)
+        await session.commit()
+        return lead_a_dict(lead), ejecutivo
+
+
+# ── Borrado por antiguedad ──────────────────────────────────────────────
+
+def meses_de_retencion() -> int:
+    try:
+        return int(os.getenv("RETENCION_MESES") or MESES_POR_DEFECTO)
+    except ValueError:
+        return MESES_POR_DEFECTO
+
+
+async def borrar_vencidos() -> int:
+    """Borra todo lo de quien no tiene contacto desde hace mas de N meses. Retorna cuantos chats."""
+    meses = meses_de_retencion()
+    if meses <= 0:
+        return 0
+    limite = ahora() - timedelta(days=round(meses * 365 / 12))
+    async with async_session() as session:
+        telefonos = list((await session.scalars(
+            select(Conversacion.telefono).where(Conversacion.actualizado_en < limite)
+        )).all())
+        if not telefonos:
+            return 0
+        for modelo, columna in (
+            (Mensaje, Mensaje.telefono), (Lead, Lead.telefono_cliente),
+            (UsoIA, UsoIA.telefono), (Conversacion, Conversacion.telefono),
+        ):
+            await session.execute(delete(modelo).where(columna.in_(telefonos)))
+        # La lista de exclusion de publicidad se conserva; el resto se borra
+        await session.execute(delete(Consentimiento).where(
+            Consentimiento.telefono.in_(telefonos), Consentimiento.sin_publicidad_en.is_(None)
+        ))
+        await session.commit()
+    logger.info(f"Borrado por antiguedad: {len(telefonos)} chats")
+    return len(telefonos)
+
+
+async def bucle_borrado(cada_segundos: int = 24 * 3600):
+    while True:
+        try:
+            await borrar_vencidos()
+        except Exception:  # noqa: BLE001 — un fallo no debe matar la tarea
+            logger.exception("Fallo el borrado por antiguedad")
+        await asyncio.sleep(cada_segundos)

@@ -7,7 +7,9 @@ El archivo contiene datos de clientes: guárdalo en una computadora con disco ci
 No lo subas a GitHub ni lo mandes por chat o correo.
 
 ## Qué incluye
-Mensajes, chats, leads, usuarios del panel, turno de reparto y consumo de la IA.
+Mensajes, chats, leads, usuarios del panel, turno de reparto, consumo de la IA y consentimientos.
+
+Los archivos descargados no se borran solos: elimina los que tengan más de 12 meses.
 
 No incluye contraseñas, sesiones ni las fotos o audios (solo su referencia en WhatsApp,
 que Meta borra con el tiempo).
