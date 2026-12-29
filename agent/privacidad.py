@@ -17,8 +17,9 @@ from datetime import timedelta
 from sqlalchemy import delete, select
 
 from agent import routing
+from agent.documentos import enlaces
 from agent.memory import (
-    Consentimiento, Conversacion, EnlaceDocumentos, Lead, Mensaje, UsoIA, ahora, async_session,
+    Consentimiento, Conversacion, Lead, Mensaje, UsoIA, ahora, async_session,
 )
 
 logger = logging.getLogger("agentkit")
@@ -149,11 +150,12 @@ async def borrar_vencidos() -> int:
             select(Conversacion.telefono).where(Conversacion.actualizado_en < limite)
         )).all())
         if not telefonos:
+            await enlaces.vaciar_carpetas_vencidas()  # reintenta lo que haya quedado pendiente
             return 0
+        await enlaces.marcar_vencidos(session, telefonos)
         for modelo, columna in (
             (Mensaje, Mensaje.telefono), (Lead, Lead.telefono_cliente),
-            (UsoIA, UsoIA.telefono), (EnlaceDocumentos, EnlaceDocumentos.telefono),
-           (Conversacion, Conversacion.telefono),
+            (UsoIA, UsoIA.telefono), (Conversacion, Conversacion.telefono),
         ):
             await session.execute(delete(modelo).where(columna.in_(telefonos)))
         # La lista de exclusion de publicidad se conserva; el resto se borra
@@ -162,6 +164,7 @@ async def borrar_vencidos() -> int:
         ))
         await session.commit()
     logger.info(f"Borrado por antiguedad: {len(telefonos)} chats")
+    await enlaces.vaciar_carpetas_vencidas()
     return len(telefonos)
 
 

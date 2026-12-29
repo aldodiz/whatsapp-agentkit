@@ -15,13 +15,13 @@ from datetime import datetime
 from sqlalchemy import DateTime, func, insert, select, text
 
 from agent.memory import (
-    Consentimiento, Conversacion, EstadoReparto, Lead, Mensaje, UsoIA, Usuario, ahora, engine, inicializar_db,
+    Consentimiento, Conversacion, EnlaceDocumentos, EstadoReparto, Lead, Mensaje, UsoIA, Usuario, ahora, engine, inicializar_db,
 )
 
 FORMATO = 1
-TABLAS = [m.__table__ for m in (Mensaje, Conversacion, Lead, Usuario, EstadoReparto, UsoIA, Consentimiento)]
+TABLAS = [m.__table__ for m in (Mensaje, Conversacion, Lead, Usuario, EstadoReparto, UsoIA, Consentimiento, EnlaceDocumentos)]
 # Tablas agregadas despues del primer respaldo: pueden faltar en un archivo viejo
-OPCIONALES = {"consentimientos"}
+OPCIONALES = {"consentimientos", "enlaces_documentos"}
 # Sirven para entrar al panel: no deben viajar en un archivo
 SECRETAS = {"panel_usuarios": {"clave_hash", "invitacion_hash", "invitacion_expira", "llave_admin_usada"}}
 # Si alguna de estas ya tiene filas, la base no es nueva y no se restaura encima

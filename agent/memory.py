@@ -153,6 +153,7 @@ class EnlaceDocumentos(Base):
     archivos: Mapped[int] = mapped_column(Integer, default=0)
     carpeta_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     autorizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    por_borrar: Mapped[bool] = mapped_column(Boolean, default=False)  # vencio: falta mandar la carpeta a la papelera
 
 
 class EventoProcesado(Base):

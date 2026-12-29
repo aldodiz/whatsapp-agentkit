@@ -108,3 +108,46 @@ async def test_llamadas_a_drive(monkeypatch):
     carpeta = await drive.carpeta_de_cliente("525500000000", "Rosa")
     assert await drive.subir(carpeta, "a.pdf", "application/pdf", PDF) == "id1"
     assert vistas[-1] == ("PUT", "/upload/sesion")
+
+
+async def test_borrado_a_12_meses_vacia_la_carpeta(subidas, monkeypatch):
+    from datetime import timedelta
+
+    from agent import privacidad
+    from agent.memory import Conversacion, EnlaceDocumentos, ahora, async_session, registrar_entrante
+    from sqlalchemy import select
+
+    async def enlaces_guardados():
+        async with async_session() as s:
+            return list((await s.scalars(select(EnlaceDocumentos))).all())
+
+    async def envejecer(telefono):
+        await registrar_entrante(telefono, "Rosa")
+        async with async_session() as s:
+            (await s.get(Conversacion, telefono)).actualizado_en = ahora() - timedelta(days=400)
+            await s.commit()
+
+    borradas = []
+
+    async def falla(carpeta):
+        raise drive.ErrorDrive("sin red")
+
+    async def borra(carpeta):
+        borradas.append(carpeta)
+
+    token = await enlaces.crear("525500000000", "Rosa", "a@x.mx")
+    async with cliente() as c:
+        await c.post("/documentos/api/subir", headers=cab(token), content=PDF)
+    await enlaces.crear("525500000001", "Sin archivos", "a@x.mx")
+    await envejecer("525500000000")
+    await envejecer("525500000001")
+
+    monkeypatch.setattr(drive, "a_la_papelera", falla)
+    assert await privacidad.borrar_vencidos() == 2
+    pendiente = await enlaces_guardados()
+    assert [(e.telefono, e.por_borrar, e.nombre) for e in pendiente] == [("525500000000", True, "")]
+    assert await enlaces.vigente(token) is None
+
+    monkeypatch.setattr(drive, "a_la_papelera", borra)
+    await privacidad.borrar_vencidos()  # reintento sin chats nuevos vencidos
+    assert borradas == ["carpeta-1"] and await enlaces_guardados() == []

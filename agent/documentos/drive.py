@@ -92,3 +92,11 @@ async def subir(carpeta_id: str, nombre: str, mime: str, contenido: bytes) -> st
         if r.status_code not in (200, 201):
             raise ErrorDrive(f"Fallo la subida ({r.status_code})")
         return r.json()["id"]
+
+
+async def a_la_papelera(carpeta_id: str):
+    """Manda una carpeta de cliente a la papelera (Drive la conserva 30 dias). Si ya no existe, no pasa nada."""
+    async with cliente_http() as http:
+        r = await http.patch(f"{API}/{carpeta_id}", headers=await _autorizacion(http), json={"trashed": True})
+        if r.status_code not in (200, 404):
+            raise ErrorDrive(f"No se pudo mandar la carpeta a la papelera ({r.status_code})")

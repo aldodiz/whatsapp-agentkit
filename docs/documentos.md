@@ -16,4 +16,6 @@ Cada cliente queda en su carpeta dentro de "Documentos de clientes". El servidor
 Sin esas tres variables el botón no aparece.
 
 La app solo ve las carpetas y archivos que ella crea. Puedes compartir la carpeta raíz con el equipo.
-El borrado automático a 12 meses no toca Drive: eso se hace a mano.
+A los 12 meses del último contacto (`RETENCION_MESES`), la carpeta del cliente se manda a la papelera
+de Drive, que la elimina a los 30 días. Incluye lo que el equipo haya metido en esa carpeta a mano.
+No alcanza a copias o archivos que hayan movido a otro lado: esos se borran a mano.
