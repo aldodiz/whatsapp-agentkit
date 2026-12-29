@@ -18,7 +18,7 @@ from sqlalchemy import delete, select
 
 from agent import routing
 from agent.memory import (
-    Consentimiento, Conversacion, Lead, Mensaje, UsoIA, ahora, async_session,
+    Consentimiento, Conversacion, EnlaceDocumentos, Lead, Mensaje, UsoIA, ahora, async_session,
 )
 
 logger = logging.getLogger("agentkit")
@@ -152,7 +152,8 @@ async def borrar_vencidos() -> int:
             return 0
         for modelo, columna in (
             (Mensaje, Mensaje.telefono), (Lead, Lead.telefono_cliente),
-            (UsoIA, UsoIA.telefono), (Conversacion, Conversacion.telefono),
+            (UsoIA, UsoIA.telefono), (EnlaceDocumentos, EnlaceDocumentos.telefono),
+           (Conversacion, Conversacion.telefono),
         ):
             await session.execute(delete(modelo).where(columna.in_(telefonos)))
         # La lista de exclusion de publicidad se conserva; el resto se borra

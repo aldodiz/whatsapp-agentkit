@@ -146,7 +146,15 @@ function vistaChats() {
       el("button", { class: "suave", onclick: async () => {
         try { await api(`/chats/${pedido}/pausa`, "POST", { pausada: !d.ia_pausada }); refrescar(); }
         catch (x) { alerta(x.message); }
-      } }, d.ia_pausada ? "Reactivar IA" : "Pausar IA"));
+      } }, d.ia_pausada ? "Reactivar IA" : "Pausar IA"),
+      d.documentos.activo && d.ventana_abierta ? el("button", { class: "suave", onclick: async () => {
+        try {
+          const r = await api(`/chats/${pedido}/enlace-documentos`, "POST");
+          if (pedido === chatActivo) texto.value = r.texto;  // se revisa antes de enviar
+        } catch (x) { alerta(x.message); }
+      } }, "Pedir documentos") : "",
+      d.documentos.carpeta ? el("a", { href: d.documentos.carpeta, target: "_blank", rel: "noopener noreferrer" },
+        `Carpeta en Drive (${d.documentos.total})`) : "");
     const huella = JSON.stringify(d.mensajes.map((m) => m.id));
     if (huella !== ultimo) {
       ultimo = huella;

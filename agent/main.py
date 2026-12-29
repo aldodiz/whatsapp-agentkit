@@ -19,6 +19,7 @@ from fastapi.responses import PlainTextResponse
 from agent import adjuntos, consumo, modo_prueba, privacidad, routing, tools
 from agent.brain import aviso_privacidad, generar_respuesta, obtener_mensaje_error
 from agent.comandos import manejar_mensaje_ejecutivo
+from agent.documentos import configurar_documentos
 from agent.contexto import construir_contexto
 from agent.reasignacion import bucle_reasignacion
 from agent.memory import (
@@ -115,6 +116,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AgentKit — WhatsApp AI Agent", version="2.0.0", lifespan=lifespan)
 configurar_panel(app, proveedor)
+configurar_documentos(app)
 
 
 @app.get("/")

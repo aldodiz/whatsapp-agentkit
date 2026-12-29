@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from agent import leads, respaldo, routing
+from agent.documentos import drive, enlaces
 from agent.memory import (
     Conversacion, Lead, Mensaje, Usuario, ahora, async_session, guardar_mensaje, pausar_ia,
 )
@@ -166,6 +167,12 @@ def _plantilla_retomar() -> str:
     return (os.getenv("META_TEMPLATE_RETOMAR") or "").strip()
 
 
+async def _documentos(telefono: str) -> dict:
+    carpeta, total = await enlaces.carpeta_de(telefono)
+    return {"activo": drive.configurado(), "total": total,
+            "carpeta": f"https://drive.google.com/drive/folders/{carpeta}" if carpeta else None}
+
+
 def crear_router(proveedor) -> APIRouter:
     api = APIRouter(prefix="/panel/api", dependencies=[Depends(exigir_cabecera)])
 
@@ -240,6 +247,7 @@ def crear_router(proveedor) -> APIRouter:
             "ia_pausada": conv.ia_pausada, "pausada_por": conv.pausada_por,
             "ventana_abierta": _ventana_abierta(conv),
             "puede_retomar": bool(_plantilla_retomar()),
+            "documentos": await _documentos(telefono),
             "leads": [_lead_publico(l, nombres) for l in sus_leads],
             "mensajes": [
                 {"id": m.id, "role": m.role, "texto": m.content, "tipo": m.tipo or "text",
@@ -293,6 +301,19 @@ def crear_router(proveedor) -> APIRouter:
         await guardar_mensaje(telefono, "assistant", TEXTO_RETOMAR.format(*parametros), autor=usuario.email)
         await _marcar_respondidos(sus_leads)
         return {"ok": True}
+
+    @api.post("/chats/{telefono}/enlace-documentos")
+    async def enlace_documentos(telefono: str, request: Request, usuario: Usuario = Depends(usuario_actual)):
+        """Crea el enlace personal; el ejecutivo revisa el mensaje y lo envia."""
+        conv, sus_leads = await _conversacion_permitida(usuario, telefono)
+        if not drive.configurado():
+            raise HTTPException(409, "La carga de documentos todavía no está conectada a Drive")
+        nombre = (sus_leads[0].nombre if sus_leads else "") or conv.nombre
+        token = await enlaces.crear(telefono, nombre, usuario.email)
+        base = (os.getenv("PANEL_URL") or (f"https://{os.getenv('RAILWAY_PUBLIC_DOMAIN')}"
+                if os.getenv("RAILWAY_PUBLIC_DOMAIN") else str(request.base_url))).rstrip("/")
+        return {"texto": f"Para enviarnos tus documentos de forma segura usa este enlace personal "
+                         f"(vence en {enlaces.HORAS_VIGENCIA} horas): {base}/documentos#{token}"}
 
     @api.get("/adjuntos/{mensaje_id}")
     async def adjunto(mensaje_id: int, usuario: Usuario = Depends(usuario_actual)):

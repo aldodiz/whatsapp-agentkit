@@ -139,6 +139,22 @@ class Consentimiento(Base):
     sin_publicidad_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class EnlaceDocumentos(Base):
+    """Enlace personal para subir documentos. Solo se guarda la huella del secreto."""
+
+    __tablename__ = "enlaces_documentos"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    telefono: Mapped[str] = mapped_column(String(50), index=True)
+    nombre: Mapped[str] = mapped_column(String(200), default="")
+    creado_por: Mapped[str] = mapped_column(String(200))
+    expira: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    anulado: Mapped[bool] = mapped_column(Boolean, default=False)
+    archivos: Mapped[int] = mapped_column(Integer, default=0)
+    carpeta_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    autorizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class EventoProcesado(Base):
     """
     Eventos de webhook que ya se atendieron.

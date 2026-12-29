@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Envía tus documentos · Crecimiento Plus</title>
+  <link rel="stylesheet" href="/documentos/app.css">
+</head>
+<body>
+  <main>
+    <h1>Crecimiento Plus</h1>
+    <p id="saludo">Revisando tu enlace…</p>
+    <form id="forma" hidden>
+      <label for="tipo">¿Qué documento es?</label>
+      <select id="tipo" required></select>
+      <label for="archivo">Archivo (PDF o foto, máximo 10 MB)</label>
+      <input id="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/*" multiple required>
+      <label class="casilla"><input id="autorizo" type="checkbox" required>
+        <span>Autorizo el uso de estos documentos para mi solicitud conforme al
+        <a href="https://crecimientoplus.mx/aviso-de-privacidad" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>.</span></label>
+      <button id="enviar" type="submit">Enviar</button>
+      <p class="nota">Nunca te pediremos contraseñas, NIP ni datos de tu tarjeta.</p>
+    </form>
+    <ul id="lista" aria-live="polite"></ul>
+  </main>
+  <script src="/documentos/app.js"></script>
+</body>
+</html>
