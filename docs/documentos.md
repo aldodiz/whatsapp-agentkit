@@ -9,8 +9,11 @@ Cada cliente queda en su carpeta dentro de "Documentos de clientes". El servidor
 2. En console.cloud.google.com: crea un proyecto y activa **Google Drive API**.
 3. Google Auth Platform: público **Externo**, permiso `drive.file`, y **publica la app
    ("En producción")**. En modo "Prueba" el permiso caduca cada 7 días.
-4. Clientes → crea un cliente OAuth de tipo **App de escritorio**.
-5. En tu computadora: `python scripts/conectar_drive.py` y autoriza con esa cuenta.
+4. Clientes → crea un cliente OAuth tipo **Aplicación web** con URI de redireccionamiento
+   `https://developers.google.com/oauthplayground`.
+5. En ese OAuth Playground: engrane → *Use your own OAuth credentials*; permiso
+   `https://www.googleapis.com/auth/drive.file`; autoriza con la cuenta y canjea el código.
+   (Alternativa sin Playground: cliente de escritorio y `python scripts/conectar_drive.py`.)
 6. En Railway: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.
 
 Sin esas tres variables el botón no aparece.
