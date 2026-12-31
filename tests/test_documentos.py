@@ -33,7 +33,7 @@ def cliente():
 
 
 def cab(token, **extra):
-    return {"X-Enlace": token, "X-Tipo": "ine", "X-Autorizo": "1", "X-Nombre": "../mi%20ine.exe", **extra}
+    return {"X-Enlace": token, "X-Autorizo": "1", "X-Nombre": "../mi%20ine.exe", **extra}
 
 
 async def test_sube_y_anota(subidas):
@@ -44,7 +44,7 @@ async def test_sube_y_anota(subidas):
     assert estado.json()["nombre"] == "Rosa" and estado.headers["cache-control"] == "no-store"
     assert r.status_code == 200
     carpeta, nombre, mime, contenido = subidas[0]
-    assert mime == "application/pdf" and nombre.endswith(".pdf") and "/" not in nombre and contenido == PDF
+    assert mime == "application/pdf" and nombre.endswith(".pdf") and "/" not in nombre and "mi ine" in nombre and contenido == PDF
     assert await enlaces.carpeta_de("525500000000") == ("carpeta-1", 1)
 
 
@@ -57,7 +57,6 @@ async def test_rechazos(subidas, monkeypatch):
 
         assert await subir(cab("otro")) == 404
         assert await subir(cab(token, **{"X-Autorizo": "0"})) == 400
-        assert await subir(cab(token, **{"X-Tipo": "zzz"})) == 400
         assert await subir(cab(token), b"MZ ejecutable") == 415
         assert await subir(cab(token), PDF + b"0" * 200) == 413
     assert subidas == []
