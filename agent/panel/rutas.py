@@ -16,10 +16,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from agent import leads, respaldo, routing
+from agent import leads, privacidad, respaldo, routing
+from agent.brain import aviso_privacidad, textos_de_saludo
 from agent.documentos import drive, enlaces
 from agent.memory import (
-    Conversacion, Lead, Mensaje, Usuario, ahora, async_session, guardar_mensaje, pausar_ia,
+    Consentimiento, Conversacion, Lead, Mensaje, Usuario, ahora, async_session, guardar_mensaje, pausar_ia,
 )
 from agent.notify import NOMBRES_PRODUCTO
 from agent.panel import auth
@@ -110,6 +111,16 @@ def _utc(dt):
 
 def _iso(dt):
     return _utc(dt).isoformat() if dt else None
+
+
+async def _autorizacion(telefono: str) -> dict:
+    """Estado del consentimiento para datos financieros: aceptada, pendiente o sin_pedir."""
+    async with async_session() as session:
+        c = await session.get(Consentimiento, telefono)
+    if c and c.aceptado_en:
+        return {"estado": "aceptada", "fecha": _iso(c.aceptado_en)}
+    pedida = await privacidad.aviso_enviado(telefono, aviso_privacidad()[0])
+    return {"estado": "pendiente" if pedida else "sin_pedir", "fecha": None}
 
 
 def _ventana_abierta(conv: Conversacion) -> bool:
@@ -248,6 +259,7 @@ def crear_router(proveedor) -> APIRouter:
             "ventana_abierta": _ventana_abierta(conv),
             "puede_retomar": bool(_plantilla_retomar()),
             "documentos": await _documentos(telefono),
+            "autorizacion": await _autorizacion(telefono),
             "leads": [_lead_publico(l, nombres) for l in sus_leads],
             "mensajes": [
                 {"id": m.id, "role": m.role, "texto": m.content, "tipo": m.tipo or "text",
@@ -279,6 +291,33 @@ def crear_router(proveedor) -> APIRouter:
             raise HTTPException(502, "Meta rechazó el envío. El mensaje NO salió.")
         await guardar_mensaje(telefono, "assistant", texto, autor=usuario.email)
         # Si contesta quien tiene el lead asignado, queda atendido (evita reasignarlo)
+        await _marcar_respondidos(sus_leads)
+        return {"ok": True}
+
+    @api.post("/chats/{telefono}/pedir-autorizacion")
+    async def pedir_autorizacion(telefono: str, usuario: Usuario = Depends(usuario_actual)):
+        """El ejecutivo manda el texto de consentimiento con botones antes de pedir datos personales."""
+        conv, sus_leads = await _conversacion_permitida(usuario, telefono)
+        aviso, _ = aviso_privacidad()
+        if not aviso:
+            raise HTTPException(503, "Falta el texto del aviso")
+        if (await _autorizacion(telefono))["estado"] == "aceptada":
+            raise HTTPException(409, "El cliente ya autorizó")
+        if not _ventana_abierta(conv):
+            raise HTTPException(409, "Pasaron más de 24 horas desde el último mensaje del cliente: "
+                                     "espera a que escriba para pedir la autorización.")
+        if proveedor is None:
+            raise HTTPException(503, "WhatsApp no está configurado")
+        await pausar_ia(telefono, True, usuario.email)
+        saludo, corto = textos_de_saludo()
+        if not await privacidad.saludado(telefono, corto):  # nunca recibio el aviso corto
+            presentacion = f"{saludo}\n\n{corto}"
+            if not await proveedor.enviar_mensaje(telefono, presentacion, None):
+                raise HTTPException(502, "Meta rechazó el envío. El mensaje NO salió.")
+            await guardar_mensaje(telefono, "assistant", presentacion, autor=usuario.email)
+        if not await proveedor.enviar_botones(telefono, aviso, privacidad.BOTONES, None):
+            raise HTTPException(502, "Meta rechazó el envío. El mensaje NO salió.")
+        await guardar_mensaje(telefono, "assistant", aviso, autor=usuario.email)
         await _marcar_respondidos(sus_leads)
         return {"ok": True}
 

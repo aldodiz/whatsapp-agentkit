@@ -147,6 +147,15 @@ function vistaChats() {
         try { await api(`/chats/${pedido}/pausa`, "POST", { pausada: !d.ia_pausada }); refrescar(); }
         catch (x) { alerta(x.message); }
       } }, d.ia_pausada ? "Reactivar IA" : "Pausar IA"),
+      d.autorizacion.estado === "aceptada"
+        ? el("span", { class: "etiqueta" }, "Datos: autorizado " + fecha(d.autorizacion.fecha))
+        : d.autorizacion.estado === "pendiente"
+          ? el("span", { class: "etiqueta pausa" }, "Autorización pendiente") : "",
+      d.autorizacion.estado !== "aceptada" && d.ventana_abierta ? el("button", { class: "suave", onclick: async (e) => {
+        e.target.disabled = true;
+        try { await api(`/chats/${pedido}/pedir-autorizacion`, "POST"); await refrescar(); }
+        catch (x) { alerta(x.message); e.target.disabled = false; }
+      } }, "Pedir autorización") : "",
       d.documentos.activo && d.ventana_abierta ? el("button", { class: "suave", onclick: async () => {
         try {
           const r = await api(`/chats/${pedido}/enlace-documentos`, "POST");

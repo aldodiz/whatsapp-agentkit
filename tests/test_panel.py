@@ -166,3 +166,37 @@ async def test_retomar_con_plantilla_solo_fuera_de_24_horas(entorno, monkeypatch
     assert await memory.ia_pausada("525500000004")
     await memory.registrar_entrante("525500000004")
     assert admin.post(url, headers=H).status_code == 409
+
+
+async def test_pedir_autorizacion_desde_el_panel(entorno, monkeypatch):
+    app, proveedor = entorno
+    botones = []
+
+    async def enviar_botones(tel, texto, b, contexto=None):
+        botones.append((tel, texto, [i for i, _ in b]))
+        return True
+
+    proveedor.enviar_botones = enviar_botones
+    monkeypatch.setattr(main, "proveedor", proveedor)
+    tel = "5215500000009"
+    await chat_con_lead(tel, "ana")
+    c = admin_de(app)
+    ver = lambda: c.get(f"/panel/api/chats/{tel}").json()
+    assert ver()["autorizacion"]["estado"] == "sin_pedir"
+    assert c.post(f"/panel/api/chats/{tel}/pedir-autorizacion", headers=H).status_code == 200
+    assert botones[0][2] == ["acepto", "asesor"] and "aviso-de-privacidad" in proveedor.enviados[0][1]
+    d = ver()
+    assert d["autorizacion"]["estado"] == "pendiente" and d["ia_pausada"]
+    # el cliente pulsa el boton con la IA en pausa: queda registrado y nadie contesta
+    antes = len(proveedor.enviados)
+    await main.procesar_mensaje(MensajeEntrante(telefono=tel, texto="Acepto", mensaje_id="w9", es_propio=False,
+                                                tipo="interactive", contexto={"boton": "acepto"}))
+    assert ver()["autorizacion"]["estado"] == "aceptada" and len(proveedor.enviados) == antes
+    assert c.post(f"/panel/api/chats/{tel}/pedir-autorizacion", headers=H).status_code == 409
+    # fuera de las 24 horas no se puede
+    await chat_con_lead("5215500000010", "ana")
+    async with memory.async_session() as s:
+        conv = await s.get(memory.Conversacion, "5215500000010")
+        conv.ultimo_entrante_en = memory.ahora() - timedelta(hours=25)
+        await s.commit()
+    assert c.post("/panel/api/chats/5215500000010/pedir-autorizacion", headers=H).status_code == 409

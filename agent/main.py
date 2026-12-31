@@ -263,18 +263,27 @@ async def pedir_autorizacion(msg: MensajeEntrante, evento_id: str):
     await responder_fijo(msg, texto, evento_id, botones=privacidad.BOTONES)
 
 
+async def registrar_si_acepta(msg: MensajeEntrante) -> bool:
+    """Guarda la autorizacion si responde "Acepto" y antes se le mostro el texto."""
+    if not (msg.contexto.get("boton") == "acepto" or privacidad.es_aceptacion(msg.texto)):
+        return False
+    aviso, version = aviso_privacidad()
+    if not await privacidad.aviso_enviado(msg.telefono, aviso):
+        return False
+    if msg.contexto.get("boton") == "acepto":
+        version = f"{version} boton"
+    await privacidad.registrar_aceptacion(msg.telefono, version)
+    return True
+
+
 async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bool:
     """
     Primer contacto y autorizacion. Retorna True si la IA puede contestar este mensaje
     (sin permiso para datos financieros mientras no haya "Acepto").
     """
-    aviso, version = aviso_privacidad()
+    aviso, _ = aviso_privacidad()
     saludo, corto = textos_de_saludo()
-    mostrado = await privacidad.aviso_enviado(msg.telefono, aviso)
-    if mostrado and (msg.contexto.get("boton") == "acepto" or privacidad.es_aceptacion(msg.texto)):
-        if msg.contexto.get("boton") == "acepto":
-            version = f"{version} boton"
-        await privacidad.registrar_aceptacion(msg.telefono, version)
+    if await registrar_si_acepta(msg):
         return True
     if privacidad.pide_asesor(msg.texto):
         if not await privacidad.saludado(msg.telefono, corto):  # el aviso va tambien si pide persona
@@ -326,7 +335,9 @@ async def procesar_mensaje(msg: MensajeEntrante):
             # La negativa se registra aunque una persona tenga el chat
             if privacidad.rechaza_publicidad(msg.texto):
                 await privacidad.registrar_no_publicidad(msg.telefono)
+            # El "Acepto" se registra aunque el chat lo tenga una persona (ella pudo pedirlo)
             if await ia_pausada(msg.telefono):
+                await registrar_si_acepta(msg)
                 return
             if privacidad.solo_rechaza_publicidad(msg.texto):
                 await responder_fijo(msg, privacidad.CONFIRMA_NO_PUBLICIDAD, evento_id)
