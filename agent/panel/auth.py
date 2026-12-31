@@ -156,7 +156,8 @@ async def activar(token: str, clave: str, ip: str = "") -> str:
     if len(clave) < MIN_CLAVE:
         raise ErrorAcceso(f"La contraseña debe tener al menos {MIN_CLAVE} caracteres.")
     clave_hash = await asyncio.to_thread(_hash_clave, clave[:200])
-    llave = os.getenv("PANEL_ADMIN_KEY", "")
+    llave = os.getenv("PANEL_ADMIN_KEY", "").strip()
+    token = token.strip()  # al pegar suelen colarse espacios
     async with async_session() as session:
         usuario = None
         if len(llave) >= 20 and hmac.compare_digest(token.encode("utf-8"), llave.encode("utf-8")):
@@ -164,6 +165,11 @@ async def activar(token: str, clave: str, ip: str = "") -> str:
             if admin and admin.llave_admin_usada != _hash_token(llave):
                 usuario = admin
                 usuario.llave_admin_usada = _hash_token(llave)
+            elif admin:  # solo lo ve quien tiene la llave correcta
+                raise ErrorAcceso(
+                    "Esta llave ya se usó. Entra con tu correo y contraseña. Si la olvidaste, "
+                    "cambia PANEL_ADMIN_KEY en Railway y usa la nueva."
+                )
         elif token:
             usuario = await session.scalar(
                 select(Usuario).where(Usuario.invitacion_hash == _hash_token(token))
