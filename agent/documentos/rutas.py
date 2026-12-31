@@ -9,6 +9,7 @@ import logging
 import re
 from pathlib import Path
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -20,10 +21,8 @@ logger = logging.getLogger("agentkit")
 
 ESTATICOS = Path(__file__).parent / "static"
 MAX_BYTES = 10 * 1024 * 1024
-TIPOS = {
-    "ine": "Identificacion", "domicilio": "Comprobante de domicilio", "ingresos": "Comprobante de ingresos",
-    "estado_cuenta": "Estado de cuenta", "otro": "Otro",
-}
+# Los nombres en Drive llevan la hora de Mexico, no la del servidor
+HORA_LOCAL = ZoneInfo("America/Mexico_City")
 CABECERAS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -90,7 +89,7 @@ def configurar_documentos(app: FastAPI) -> None:
     async def estado(request: Request):
         enlace = await _enlace(request)
         partes = (enlace.nombre or "").split()
-        return {"nombre": partes[0] if partes else "", "tipos": TIPOS,
+        return {"nombre": partes[0] if partes else "",
                 "restantes": max(0, enlaces.MAX_ARCHIVOS - enlace.archivos)}
 
     @app.post("/documentos/api/subir")
@@ -100,9 +99,6 @@ def configurar_documentos(app: FastAPI) -> None:
             raise HTTPException(503, "La carga no está disponible en este momento.")
         if request.headers.get("x-autorizo") != "1":
             raise HTTPException(400, "Necesitamos tu autorización para recibir tus documentos.")
-        tipo = request.headers.get("x-tipo", "")
-        if tipo not in TIPOS:
-            raise HTTPException(400, "Elige qué documento es.")
         async with _turnos:
             contenido = await _leer(request)
             real = tipo_real(contenido)
@@ -113,7 +109,7 @@ def configurar_documentos(app: FastAPI) -> None:
             mime, extension = real
             original = unquote(request.headers.get("x-nombre", ""))
             base = re.sub(r"[^\w .()-]", "_", original.rsplit(".", 1)[0]).strip()[:60] or "archivo"
-            nombre = f"{ahora():%Y-%m-%d %H%M%S} {TIPOS[tipo]} - {base}.{extension}"
+            nombre = f"{ahora().astimezone(HORA_LOCAL):%Y-%m-%d %H%M} {base}.{extension}"
             try:
                 carpeta = await drive.carpeta_de_cliente(enlace.telefono, enlace.nombre)
                 await drive.subir(carpeta, nombre, mime, contenido)
@@ -124,5 +120,5 @@ def configurar_documentos(app: FastAPI) -> None:
                              f"Documentos: no se pudo guardar en Drive ({type(e).__name__})")
                 raise HTTPException(502, "No se pudo guardar el archivo. Inténtalo de nuevo en unos minutos.")
             await enlaces.anotar_subida(enlace.token_hash, carpeta)
-        logger.info(f"Documentos: archivo recibido ({tipo}, {len(contenido) // 1024} KB)")
+        logger.info(f"Documentos: archivo recibido ({extension}, {len(contenido) // 1024} KB)")
         return {"ok": True}

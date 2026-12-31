@@ -3,17 +3,26 @@
 body { margin:0; font:16px/1.5 system-ui, sans-serif; color:#1b2430; background:#f3f5f7; }
 main { max-width:460px; margin:6vh auto; padding:24px 20px; background:#fff; border-radius:14px; }
 h1 { margin:0 0 8px; color:var(--azul); font-size:22px; }
-form { display:grid; gap:10px; }
-label { font-weight:600; }
-select, input[type=file], button { font:inherit; width:100%; }
-select, input[type=file] { border:1px solid var(--borde); border-radius:8px; padding:10px; background:#fff; }
-.casilla { display:flex; gap:10px; font-weight:400; align-items:flex-start; }
+form { display:grid; gap:12px; }
+button { font:inherit; width:100%; border:0; border-radius:8px; padding:13px; background:var(--azul); color:#fff; cursor:pointer; }
+button:disabled { opacity:.45; cursor:default; }
+button.secundario { background:#fff; color:var(--azul); border:2px dashed var(--azul); font-weight:600; }
+.oculto { display:none; }
+.casilla { display:flex; gap:10px; align-items:flex-start; }
 .casilla input { margin-top:5px; }
-button { border:0; border-radius:8px; padding:12px; background:var(--azul); color:#fff; cursor:pointer; }
-button:disabled { opacity:.5; }
 .nota { font-size:13px; color:#667080; margin:0; }
-ul { padding:0; list-style:none; overflow-wrap:anywhere; }
-li { padding:8px 0; border-top:1px solid var(--borde); }
-li.bien { color:var(--verde); }
-li.mal { color:#b3261e; }
+#aviso { margin:0; font-weight:600; }
+#aviso:empty { display:none; }
+ul { padding:0; margin:0; list-style:none; overflow-wrap:anywhere; }
+li { padding:10px 0; border-top:1px solid var(--borde); }
+#lista li { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center; }
+.quitar { width:40px; padding:8px; background:#f3f5f7; color:var(--azul); }
+.detalle { grid-column:1 / -1; font-size:13px; color:#667080; }
+progress { grid-column:1 / -1; width:100%; accent-color:var(--verde); }
+li.bien, li.bien .detalle { color:#137a50; }
+li.mal .detalle { color:#b3261e; }
+#listo { text-align:center; }
+#listo ul { text-align:left; margin:12px 0; }
+.palomita { width:72px; height:72px; margin:12px auto; border-radius:50%; background:var(--verde); color:#fff; font-size:42px; line-height:72px; }
+h2 { margin:0 0 6px; color:var(--azul); font-size:20px; outline:none; }
 [hidden] { display:none !important; }

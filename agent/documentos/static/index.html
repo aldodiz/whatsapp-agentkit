@@ -12,17 +12,25 @@
     <h1>Crecimiento Plus</h1>
     <p id="saludo">Revisando tu enlace…</p>
     <form id="forma" hidden>
-      <label for="tipo">¿Qué documento es?</label>
-      <select id="tipo" required></select>
-      <label for="archivo">Archivo (PDF o foto, máximo 10 MB)</label>
-      <input id="archivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/*" multiple required>
+      <input id="archivo" class="oculto" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/*" multiple>
+      <button id="agregar" type="button" class="secundario">+ Agregar archivos</button>
+      <p class="nota">PDF o fotos, máximo 10 MB cada uno. Puedes elegir varios.</p>
+      <ul id="lista"></ul>
       <label class="casilla"><input id="autorizo" type="checkbox" required>
         <span>Autorizo el uso de estos documentos para mi solicitud conforme al
         <a href="https://crecimientoplus.mx/aviso-de-privacidad" target="_blank" rel="noopener noreferrer">aviso de privacidad</a>.</span></label>
-      <button id="enviar" type="submit">Enviar</button>
+      <p id="aviso" role="status" aria-live="polite"></p>
+      <button id="enviar" type="submit" disabled>Enviar</button>
       <p class="nota">Nunca te pediremos contraseñas, NIP ni datos de tu tarjeta.</p>
     </form>
-    <ul id="lista" aria-live="polite"></ul>
+    <section id="listo" hidden>
+      <div class="palomita" aria-hidden="true">✓</div>
+      <h2 tabindex="-1">Listo, recibimos tus documentos</h2>
+      <p id="resumen"></p>
+      <ul id="recibidos"></ul>
+      <p class="nota">Tu asesor los revisará. Ya puedes cerrar esta página.</p>
+      <button id="otro" type="button" class="secundario">Enviar otro archivo</button>
+    </section>
   </main>
   <script src="/documentos/app.js"></script>
 </body>
