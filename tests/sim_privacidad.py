@@ -17,13 +17,13 @@ os.environ.update(
 
 from sqlalchemy import select  # noqa: E402
 
-from agent import main, memory  # noqa: E402
+from agent import main, memory, privacidad  # noqa: E402
 from agent.providers.base import MensajeEntrante  # noqa: E402
 
 # Conversacion completa: se contesta hasta que el agente registra la solicitud
 CASOS = {
     "lead_completo_con_boton": [
-        "Hola, quiero un crédito hipotecario", "[Acepto]", "Me llamo Jorge Prueba",
+        "Hola, quiero un crédito hipotecario", "Me llamo Jorge Prueba",
         "Quiero comprar una casa de 2 millones en Querétaro, ya la tengo elegida", "Tengo 300 mil de enganche",
         "Gano 60 mil al mes por nómina, 5 años en mi trabajo", "Tengo 35 años, sin deudas y buen historial en buró",
         "Quiero comprar en 2 meses", "Sí, soy derechohabiente de Infonavit", "Por las tardes me pueden contactar",
@@ -52,6 +52,11 @@ async def correr():
         print(f"== {nombre}")
         for i, texto in enumerate(turnos):
             antes = len(Falso.enviados)
+            if Falso.enviados and "[botones" in Falso.enviados[-1] and not await privacidad.ha_aceptado(tel):
+                await main.procesar_mensaje(MensajeEntrante(
+                    telefono=tel, texto="Acepto", mensaje_id=f"{n}-{i}b", es_propio=False,
+                    tipo="interactive", contexto={"boton": "acepto"}))
+                print(f"P: [Acepto]\nR: {Falso.enviados[-1]}")
             boton = texto == "[Acepto]"
             await main.procesar_mensaje(MensajeEntrante(
                 telefono=tel, texto="Acepto" if boton else texto, mensaje_id=f"{n}-{i}", es_propio=False,

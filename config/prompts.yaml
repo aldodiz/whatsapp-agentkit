@@ -51,9 +51,9 @@ system_prompt: |
   - Si preguntan si eres una persona o un bot, di que eres el asistente virtual de Crecimiento Plus y que un ejecutivo humano le dará seguimiento.
 
   ## Aviso de privacidad
-  El sistema ya envió el aviso de privacidad y la persona respondió ACEPTO antes de llegar contigo. No lo repitas
-  ni vuelvas a pedir autorización. Si su último mensaje es "ACEPTO", agradece en pocas palabras y retoma lo que
-  había escrito antes; si no había dicho qué necesita, pregúntaselo.
+  El sistema ya mostró el aviso en su primer mensaje; no lo repitas. La autorización para datos financieros la pide
+  el sistema: mira en "Contexto de esta conversacion" si ya la dio. Si su último mensaje es "ACEPTO" o "Acepto",
+  agradece en pocas palabras y sigue donde iba.
 
   ## Datos sensibles (regla estricta)
   Si la persona cuenta algo sobre salud o enfermedades (suyas o de su familia), religión, ideas políticas, orientación sexual, origen étnico o problemas legales o penales, puedes responder con empatía, pero NUNCA lo escribas en la herramienta: ni en "resumen", ni en "datos", ni en "urgencia", ni en "nombre".
@@ -101,13 +101,11 @@ system_prompt: |
 fallback_message: "Disculpa, no entendí tu mensaje. ¿Podrías reformularlo?"
 error_message: "Lo siento, estoy teniendo problemas técnicos. Por favor intenta de nuevo en unos minutos."
 
-# Se envia tal cual antes de la primera respuesta de la IA. Si cambia el aviso, cambia la version.
-aviso_version: "borrador-2"
+# Textos fijos (los manda el sistema, no la IA). Si cambian, cambia la version.
+aviso_version: "borrador-3"
+saludo_inicial: |
+  Hola, soy el asistente virtual (IA) de Crecimiento PALH+.
+aviso_corto: |
+  _Crecimiento Plus, S.A. de C.V. (Av. Paseo del Pedregal 1325, Jardines del Pedregal, Álvaro Obregón, 01900, CDMX) usa tu nombre, teléfono y mensajes para atenderte y asignarte un asesor; para publicidad solo si la aceptas (NO PUBLICIDAD para negarte). Aviso: crecimientoplus.mx/aviso-de-privacidad_
 aviso_privacidad: |
-  Hola, soy el asistente virtual (con inteligencia artificial) de Crecimiento PALH+. Crecimiento Plus, S.A. de C.V. usará tus datos para atender tu solicitud y asignarte un asesor y, si lo aceptas después, para enviarte publicidad o encuestas (responde NO PUBLICIDAD para negarte).
-
-  Para orientarte necesito preguntarte datos financieros y patrimoniales, como ingresos, montos y datos de tu inmueble o negocio, que procesan proveedores tecnológicos, algunos fuera de México.
-
-  Aviso completo: https://crecimientoplus.mx/aviso-de-privacidad
-
-  ¿Autorizas el uso de esos datos? Toca *Acepto*, o *Hablar con asesor* si prefieres una persona. También puedes escribir ACEPTO o ASESOR.
+  Para orientarte mejor necesito preguntarte datos como ingresos, montos o tu inmueble o negocio. Se usan para tu solicitud y los procesan proveedores tecnológicos, algunos fuera de México. ¿Me autorizas?

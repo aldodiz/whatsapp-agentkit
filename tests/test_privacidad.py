@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select, update
 
-from agent import main, memory, privacidad, respaldo
+from agent import brain, main, memory, privacidad, respaldo, tools
 from agent.providers.base import MensajeEntrante
 
 TEL = "5215500000001"
@@ -24,14 +24,20 @@ class Falso:
 
 
 @pytest.fixture
-def agente(monkeypatch):
+def respuestas():
+    """Lo que contestara la IA falsa, en orden (vacio = texto generico)."""
+    return []
+
+
+@pytest.fixture
+def agente(monkeypatch, respuestas):
     monkeypatch.setenv("PEDIR_CONSENTIMIENTO", "1")
     monkeypatch.setenv("MODO_PRUEBA", "0")
     proveedor, llamadas = Falso(), []
 
     async def ia(texto, historial, **kw):
-        llamadas.append((texto, historial))
-        return "respuesta de la IA", True
+        llamadas.append((texto, historial, kw.get("contexto_extra", "")))
+        return (respuestas.pop(0) if respuestas else "respuesta de la IA"), True
 
     monkeypatch.setattr(main, "proveedor", proveedor)
     monkeypatch.setattr(main, "generar_respuesta", ia)
@@ -46,39 +52,71 @@ def agente(monkeypatch):
     return llega, proveedor, llamadas
 
 
-async def test_sin_acepto_la_ia_no_interviene(agente):
-    llega, proveedor, llamadas = agente
-    await llega("Hola, quiero un crédito de 2 millones")
-    assert "¿Autorizas" in proveedor.enviados[-1] and "ACEPTO" in proveedor.enviados[-1]
-    await llega("gano 30 mil")
-    await llega("y tengo enganche")  # el recordatorio no se repite en cada mensaje
-    await llega("no acepto")
-    assert proveedor.enviados[1:] == [privacidad.RECORDATORIO]
-    assert not llamadas and not await privacidad.ha_aceptado(TEL)
+AVISO, _ = brain.aviso_privacidad()
+SALUDO, CORTO = brain.textos_de_saludo()
 
 
-async def test_acepto_despues_del_recordatorio(agente):
+async def test_saludo_corto_una_sola_vez(agente):
     llega, proveedor, llamadas = agente
     await llega("Hola")
-    await llega("¿qué es esto?")
-    await llega("Sí, acepto ✅")
-    assert await privacidad.ha_aceptado(TEL)
-    assert proveedor.enviados[-1] == "respuesta de la IA"
-    assert [m["content"] for m in llamadas[0][1]][0] == "Hola"  # la IA ve lo anterior
-    await llega("comprar casa")
-    assert len(llamadas) == 2
+    assert proveedor.enviados == [f"{SALUDO} ¿En qué te ayudo?\n\n{CORTO}"] and not llamadas
+    await llega("un crédito para casa")
+    assert proveedor.enviados[1:] == ["respuesta de la IA"]
+    assert "AUN NO autorizo" in llamadas[0][2]
 
 
-async def test_acepto_sin_haber_visto_el_aviso_no_cuenta(agente):
+async def test_primer_mensaje_con_peticion(agente):
     llega, proveedor, llamadas = agente
+    await llega("Hola, quiero un crédito hipotecario")
+    assert proveedor.enviados == [f"{SALUDO}\n\n{CORTO}", "respuesta de la IA"]
+
+
+async def test_dato_financiero_espontaneo_no_va_a_la_ia(agente):
+    llega, proveedor, llamadas = agente
+    await llega("Quiero un crédito de 2 millones, gano 60 mil")
+    assert proveedor.enviados == [f"{SALUDO}\n\n{CORTO}", AVISO] and not llamadas
+    await llega("me llamo Jorge")  # sigue sin autorizar: la IA no ve el dato
+    assert llamadas[0][1][0]["content"] == privacidad.OMITIDO
+    await llega("Acepto", tipo="interactive", boton="acepto")
+    async with memory.async_session() as s:
+        c = await s.get(memory.Consentimiento, TEL)
+    assert c.aceptado_en and c.version_aviso.endswith("boton")
+    assert any("2 millones" in m["content"] for m in llamadas[-1][1]) and llamadas[-1][2].count("AUN NO") == 0
+
+
+@pytest.mark.parametrize("de_la_ia", [privacidad.MARCA, "Gracias. ¿Cuánto ganas al mes?"])
+async def test_la_ia_va_a_preguntar_dinero(agente, respuestas, de_la_ia):
+    llega, proveedor, llamadas = agente
+    await llega("Hola")
+    respuestas.append(de_la_ia)
+    await llega("quiero comprar casa")
+    assert proveedor.enviados[-1] == AVISO
+    assert [i for i, _ in proveedor.botones] == ["acepto", "asesor"]
+    await llega("sí")
+    assert proveedor.enviados[-1] == privacidad.FALTA_LA_PALABRA
+    respuestas.append(privacidad.MARCA)
+    await llega("para qué es")
+    assert proveedor.enviados[-1] == privacidad.RECORDATORIO
     await llega("ACEPTO")
-    assert not llamadas and not await privacidad.ha_aceptado(TEL)
+    assert await privacidad.ha_aceptado(TEL) and proveedor.enviados[-1] == "respuesta de la IA"
+
+
+async def test_no_se_registra_sin_autorizacion(agente):
+    r = await tools.ejecutar_herramienta("registrar_lead", {"producto": "hipotecario"}, TEL)
+    assert not r["ok"] and privacidad.MARCA in r["error"]
+
+
+async def test_acepto_sin_haber_visto_la_pregunta_no_cuenta(agente):
+    llega, _, _ = agente
+    await llega("ACEPTO")
+    assert not await privacidad.ha_aceptado(TEL)
 
 
 async def test_asesor_sin_datos_financieros(agente):
     llega, proveedor, llamadas = agente
     await llega("Quiero hablar con un asesor")
-    assert proveedor.enviados == [privacidad.CONFIRMA_ASESOR] and not llamadas
+    assert proveedor.enviados[1:] == [privacidad.CONFIRMA_ASESOR] and not llamadas
+    assert "aviso-de-privacidad" in proveedor.enviados[0]
     async with memory.async_session() as s:
         lead = (await s.scalars(select(memory.Lead))).one()
     assert (lead.producto, lead.datos, lead.ejecutivo_id) == ("asesor", {}, "ana")
@@ -121,17 +159,6 @@ async def test_respaldo_viejo_sin_la_tabla_nueva():
     assert (await respaldo.restaurar(copia))["consentimientos"] == 0
 
 
-@pytest.mark.parametrize("respuesta", ["sí", "OK", "👍", "claro que sí", "acepto, gracias", "Sí autorizo"])
-async def test_otro_si_no_se_queda_atorado(agente, respuesta):
-    llega, proveedor, llamadas = agente
-    await llega("Hola")
-    await llega(respuesta)
-    await llega("ok")
-    assert proveedor.enviados[1:] == [privacidad.FALTA_LA_PALABRA] * 2 and not llamadas
-    await llega("Acepto")
-    assert proveedor.enviados[-1] == "respuesta de la IA"
-
-
 def test_pide_asesor():
     for texto in ("ASESOR", "quiero un asesor", "asesor por favor", "me comunican con una persona no"):
         assert privacidad.pide_asesor(texto) or "comunican" in texto
@@ -148,20 +175,9 @@ async def test_registros_sin_telefono_ni_texto(agente, caplog):
     assert enmascarar(f"GET /panel/api/chats/{TEL} 200") == "GET /panel/api/chats/***0001 200"
 
 
-async def test_boton_acepto(agente):
-    llega, proveedor, llamadas = agente
-    await llega("Hola")
-    assert [i for i, _ in proveedor.botones] == ["acepto", "asesor"]
-    assert all(len(t) <= 20 for _, t in proveedor.botones)
-    await llega("Acepto", tipo="interactive", boton="acepto")
-    async with memory.async_session() as s:
-        c = await s.get(memory.Consentimiento, TEL)
-    assert c.aceptado_en and c.version_aviso.endswith("boton") and len(llamadas) == 1
-
-
 async def test_boton_asesor_despues_de_aceptar(agente):
     llega, proveedor, llamadas = agente
-    await llega("Hola")
+    await llega("gano 30 mil")
     await llega("Acepto", tipo="interactive", boton="acepto")
     await llega("Hablar con asesor", tipo="interactive", boton="asesor")
     assert proveedor.enviados[-1] == privacidad.CONFIRMA_ASESOR and len(llamadas) == 1

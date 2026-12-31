@@ -87,6 +87,12 @@ def aviso_privacidad() -> tuple[str, str]:
     return (config.get("aviso_privacidad") or "").strip(), str(config.get("aviso_version") or "")
 
 
+def textos_de_saludo() -> tuple[str, str]:
+    """(saludo, aviso corto) del primer contacto."""
+    config = cargar_config_prompts()
+    return (config.get("saludo_inicial") or "").strip(), (config.get("aviso_corto") or "").strip()
+
+
 def obtener_mensaje_error() -> str:
     """Que decirle al cliente cuando algo falla de nuestro lado."""
     return cargar_config_prompts().get(

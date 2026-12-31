@@ -31,6 +31,46 @@ CONFIRMA_ASESOR = (
     "(lunes a viernes de 9:00 a 19:00 y sábados de 10:00 a 14:00, hora de CDMX)."
 )
 BOTONES = [("acepto", "Acepto"), ("asesor", "Hablar con asesor")]  # titulos: max. 20 caracteres
+MARCA = "[PEDIR_AUTORIZACION]"  # la IA la responde cuando le toca preguntar datos financieros
+SIN_AUTORIZACION = (
+    "La persona AUN NO autorizo sus datos financieros ni patrimoniales. Puedes preguntar que necesita, su "
+    "nombre, ciudad, uso y urgencia. NO preguntes ingresos, montos, enganche, deudas, buro, saldos, "
+    "mensualidades, valor del inmueble ni datos del negocio. Cuando lo siguiente que necesites sea uno de "
+    f"esos datos, o vayas a registrar la solicitud, responde unicamente {MARCA}. Si ya dijo que no quiere "
+    "autorizar, no insistas: dile que puede escribir ASESOR."
+)
+OMITIDO = "[mensaje con datos financieros, omitido: falta autorización]"
+_DATO_FINANCIERO = re.compile(
+    r"\$\s*\d|\d[\d., ]*\s*(mil\b|millon|mdp\b|pesos\b|k\b)|\b\d{4,}\b|\b(gano|sueldo|salario|ingresos?|nomina|"
+    r"enganche|deudas?|debo|buro|saldo|mensualidad|millon(es)?)\b"
+)
+_PREGUNTA_FINANCIERA = re.compile(
+    r"\b(ingresos?|ganas|sueldo|nomina|enganche|monto|cuanto|valor|precio|deudas?|buro|saldo|mensualidad|"
+    r"gravamen|hipoteca actual|factura[a-z]*|cuesta)\b"
+)
+
+
+def _sin_acentos(texto: str) -> str:
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def trae_dato_financiero(texto: str) -> bool:
+    return bool(_DATO_FINANCIERO.search(_sin_acentos(texto)))
+
+
+def pregunta_financiera(respuesta: str) -> bool:
+    """Red de seguridad: la IA pregunto un dato financiero sin usar la marca."""
+    preguntas = re.findall(r"[^.!?¿]*\?", _sin_acentos(respuesta).replace("¿", ". "))
+    return any(_PREGUNTA_FINANCIERA.search(p) for p in preguntas)
+
+
+def solo_saluda(texto: str) -> bool:
+    palabras = set(normalizar(texto).split())
+    return palabras <= {"hola", "buenas", "buenos", "buen", "dia", "dias", "tardes", "noches", "que", "tal",
+                        "info", "informacion", "informes"}
+
+
 RECORDATORIO = "Para orientarte necesito tu autorización: toca *Acepto*, o *Hablar con asesor* si prefieres una persona. También puedes escribir ACEPTO o ASESOR."
 FALTA_LA_PALABRA = "Para continuar, toca el botón *Acepto* o escribe la palabra ACEPTO. Si prefieres que te atienda una persona, toca *Hablar con asesor*."
 _SI = {"si", "ok", "okay", "oki", "va", "vale", "sale", "claro", "dale", "adelante", "acuerdo", "correcto", "bueno", "autorizo", "simon", "perfecto"}
@@ -88,6 +128,19 @@ async def aviso_enviado(telefono: str, aviso: str) -> bool:
     async with async_session() as session:
         return bool(await session.scalar(select(Mensaje.id).where(
             Mensaje.telefono == telefono, Mensaje.role == "assistant", Mensaje.content == aviso).limit(1)))
+
+
+async def saludado(telefono: str, aviso_corto: str) -> bool:
+    async with async_session() as session:
+        return bool(await session.scalar(select(Mensaje.id).where(
+            Mensaje.telefono == telefono, Mensaje.role == "assistant",
+            Mensaje.content.endswith(aviso_corto, autoescape=True)).limit(1)))
+
+
+async def ultimo_de_la_ia(telefono: str) -> str:
+    async with async_session() as session:
+        return await session.scalar(select(Mensaje.content).where(
+            Mensaje.telefono == telefono, Mensaje.role == "assistant").order_by(Mensaje.id.desc()).limit(1)) or ""
 
 
 async def _anotar(telefono: str, **campos):

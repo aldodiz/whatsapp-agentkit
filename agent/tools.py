@@ -11,7 +11,7 @@ temperatura y de ejecutivo la toma el codigo (routing.py).
 
 import logging
 
-from agent import horario, leads, routing
+from agent import horario, leads, privacidad, routing
 from agent.memory import ahora
 from agent.notify import notificar_ejecutivo
 from agent.providers.base import ProveedorWhatsApp
@@ -102,5 +102,7 @@ async def registrar_lead(telefono: str, entrada: dict) -> dict:
 async def ejecutar_herramienta(nombre: str, entrada: dict, telefono: str) -> dict:
     """Despachador: brain.py llama aqui por cada tool_use."""
     if nombre == "registrar_lead":
+        if privacidad.pide_consentimiento() and not await privacidad.ha_aceptado(telefono):
+            return {"ok": False, "error": f"Falta la autorizacion. Responde unicamente {privacidad.MARCA}"}
         return await registrar_lead(telefono, entrada or {})
     return {"ok": False, "error": f"Herramienta desconocida: {nombre}"}

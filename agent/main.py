@@ -17,7 +17,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 from agent import adjuntos, consumo, modo_prueba, privacidad, routing, tools
-from agent.brain import aviso_privacidad, generar_respuesta, obtener_mensaje_error
+from agent.brain import aviso_privacidad, generar_respuesta, obtener_mensaje_error, textos_de_saludo
 from agent.comandos import manejar_mensaje_ejecutivo
 from agent.documentos import configurar_documentos
 from agent.contexto import construir_contexto
@@ -253,29 +253,52 @@ async def pasar_a_persona(msg: MensajeEntrante, evento_id: str):
         await notificar_ejecutivo(lead, ejecutivo, proveedor)
 
 
-async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bool:
-    """Antes del "ACEPTO" la IA no interviene. Retorna True si ya acepto y puede seguir."""
-    aviso, version = aviso_privacidad()
+async def pedir_autorizacion(msg: MensajeEntrante, evento_id: str):
+    """Texto de consentimiento con botones, justo antes del primer dato financiero."""
+    aviso, _ = aviso_privacidad()
     if not aviso:
-        logger.error("Falta aviso_privacidad en config/prompts.yaml: no se llama a la IA")
-        return False
+        logger.error("Falta aviso_privacidad en config/prompts.yaml")
+        return
+    texto = privacidad.RECORDATORIO if await privacidad.aviso_enviado(msg.telefono, aviso) else aviso
+    await responder_fijo(msg, texto, evento_id, botones=privacidad.BOTONES)
+
+
+async def atender_sin_consentimiento(msg: MensajeEntrante, evento_id: str) -> bool:
+    """
+    Primer contacto y autorizacion. Retorna True si la IA puede contestar este mensaje
+    (sin permiso para datos financieros mientras no haya "Acepto").
+    """
+    aviso, version = aviso_privacidad()
+    saludo, corto = textos_de_saludo()
     mostrado = await privacidad.aviso_enviado(msg.telefono, aviso)
-    if mostrado and privacidad.es_aceptacion(msg.texto):
+    if mostrado and (msg.contexto.get("boton") == "acepto" or privacidad.es_aceptacion(msg.texto)):
         if msg.contexto.get("boton") == "acepto":
             version = f"{version} boton"
         await privacidad.registrar_aceptacion(msg.telefono, version)
         return True
-    botones = privacidad.BOTONES
     if privacidad.pide_asesor(msg.texto):
+        if not await privacidad.saludado(msg.telefono, corto):  # el aviso va tambien si pide persona
+            await responder_fijo(msg, f"{saludo}\n\n{corto}", evento_id)
         await pasar_a_persona(msg, evento_id)
-    elif not mostrado:
-        await responder_fijo(msg, aviso, evento_id, botones=botones)
-    elif privacidad.parece_un_si(msg.texto, msg.tipo):
-        # Intento aceptar con otra palabra: se le contesta siempre, para que no se quede atorado
-        await responder_fijo(msg, privacidad.FALTA_LA_PALABRA, evento_id, botones=botones)
-    elif not await adjuntos.ya_avisado(msg.telefono, privacidad.RECORDATORIO, minutos=10):
-        await responder_fijo(msg, privacidad.RECORDATORIO, evento_id, botones=botones)
-    return False
+        return False
+    pendiente = await privacidad.ultimo_de_la_ia(msg.telefono) in (
+        aviso, privacidad.RECORDATORIO, privacidad.FALTA_LA_PALABRA)
+    if pendiente and privacidad.parece_un_si(msg.texto, msg.tipo):
+        await responder_fijo(msg, privacidad.FALTA_LA_PALABRA, evento_id, botones=privacidad.BOTONES)
+        return False
+    nuevo = not await privacidad.saludado(msg.telefono, corto)
+    financiero = privacidad.trae_dato_financiero(msg.texto)
+    if nuevo:
+        solo = privacidad.solo_saluda(msg.texto) or msg.tipo != "text"
+        pregunta = " ¿En qué te ayudo?" if solo else ""
+        if not await responder_fijo(msg, f"{saludo}{pregunta}\n\n{corto}", evento_id):
+            return False
+        if solo:
+            return False
+    if financiero:  # no se manda a la IA sin autorizacion
+        await pedir_autorizacion(msg, evento_id)
+        return False
+    return True
 
 
 async def procesar_mensaje(msg: MensajeEntrante):
@@ -314,9 +337,11 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 await pasar_a_persona(msg, evento_id)
                 return
 
-            if privacidad.pide_consentimiento() and not await privacidad.ha_aceptado(msg.telefono):
+            sin_permiso = privacidad.pide_consentimiento() and not await privacidad.ha_aceptado(msg.telefono)
+            if sin_permiso:
                 if not await atender_sin_consentimiento(msg, evento_id):
                     return
+                sin_permiso = not await privacidad.ha_aceptado(msg.telefono)
 
             respuesta_fija = adjuntos.respuesta_para(msg.tipo)
             if respuesta_fija:
@@ -333,6 +358,13 @@ async def procesar_mensaje(msg: MensajeEntrante):
                 # Se excluye el mensaje actual: brain.py lo agrega al final.
                 historial = await obtener_historial(msg.telefono, excluir_wamid=msg.mensaje_id)
                 contexto = await construir_contexto(msg.telefono)
+                if sin_permiso:
+                    historial = [
+                        {**m, "content": privacidad.OMITIDO}
+                        if m["role"] == "user" and privacidad.trae_dato_financiero(m["content"]) else m
+                        for m in historial
+                    ]
+                    contexto = f"{contexto}\n{privacidad.SIN_AUTORIZACION}"
                 respuesta, es_respuesta_real = await generar_respuesta(
                     msg.texto, historial, telefono=msg.telefono, contexto_extra=contexto
                 )
@@ -340,6 +372,12 @@ async def procesar_mensaje(msg: MensajeEntrante):
             # Un ejecutivo pudo tomar el chat mientras la IA redactaba
             if await ia_pausada(msg.telefono):
                 logger.info(f"Chat {msg.telefono} tomado por una persona: se descarta la respuesta de la IA")
+                return
+
+            if sin_permiso and es_respuesta_real and not respuesta_fija and (
+                privacidad.MARCA in respuesta or privacidad.pregunta_financiera(respuesta)
+            ):
+                await pedir_autorizacion(msg, evento_id)
                 return
 
             if not await proveedor.enviar_mensaje(msg.telefono, respuesta, msg.contexto):
